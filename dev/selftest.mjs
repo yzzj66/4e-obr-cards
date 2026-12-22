@@ -81,7 +81,15 @@ const STEPS = [
   /* v2.5.8：传送门核心（纯函数几何 / 墙避让 / 多选 / 抑制 / 权限）。 */
   "dev/test-portal.mjs",
   /* v2.5.8：assets/*.js 逐个按 ESM 解析（抓重复声明 / 语法错误，防编辑窗白屏回归）。 */
-  "dev/check-syntax.mjs"
+  "dev/check-syntax.mjs",
+  /* v3.0：状态挂载配置 / 布局 / 接线。 */
+  "dev/test-v3.mjs",
+  /* v3.0：HP 权限细化（owner locked 可改）+ 血条首屏 / 预加载。 */
+  "dev/test-v3-hp.mjs",
+  /* v3.0：绑定闭环（绑定并加入先攻 / 二次确认解绑 / 搜索）。 */
+  "dev/test-v3-bind.mjs",
+  /* v3.0：旧房间残留识别 / 备份 / 安全清理。 */
+  "dev/test-v3-cleanup.mjs"
 ];
 
 const results = [];

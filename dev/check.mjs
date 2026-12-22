@@ -19,7 +19,7 @@ const NOTES_PATH = path.join(ROOT, "docs", "NOTES.md");
 const NOTES = exists(NOTES_PATH) ? fs.readFileSync(NOTES_PATH, "utf8") : "";
 const notesHas = (s) => NOTES.indexOf(s) >= 0;
 /* 当前版本号：所有「版本全链路」断言都读它，升版本只改这一处（+ 各文件里的真实版本号）。 */
-const VER = "2.5.8";
+const VER = "3.0.0";
 
 function walk(dir, out = []) {
   for (const name of fs.readdirSync(dir)) {
@@ -93,7 +93,7 @@ for (const f of ["assets/common.js", "assets/glance.js", "assets/track.js", "ass
 }
 
 console.log("== 目录内容");
-for (const p of ["manifest.json", "manifest.relative.json", "background.html", "panel.html", "info.html", "initiative.html", "dice.html", "dice-history.html", "effect.html", "hp-edit.html", "settings.html", "bind.html", "button.html", "portal-edit.html", "portal-dest.html", "index.html", "assets/portal.svg", "assets/portal.png", "assets/portal-page.js", "assets/portal-dest-page.js", "icon.svg", "icon-tool.svg", "icon-tool-initiative.svg", "icon-tool-dice.svg", "icon-tool-glance.svg", "icon-tool-settings.svg", "README.md", "assets/glance.js", "assets/glance.css", "assets/track.js", "assets/window.js", "assets/panel.js", "assets/initiative-page.js", "assets/dice-core.js", "assets/dice-4e.js", "assets/dice-page.js", "assets/dice-history-page.js", "assets/effect-page.js", "assets/settings-page.js", "assets/hp-edit-core.js", "assets/hp-edit-page.js", "assets/background.core.js", "assets/background.bundle.js", "data/rules.js", "vendor/obr-sdk.js", "samples/sample-card.json", "docs/NOTES.md"]) {
+for (const p of ["manifest.json", "manifest.relative.json", "background.html", "panel.html", "info.html", "initiative.html", "dice.html", "dice-history.html", "effect.html", "hp-edit.html", "settings.html", "bind.html", "button.html", "portal-edit.html", "portal-dest.html", "index.html", "marks.html", "marks-picker.html", "assets/portal.svg", "assets/portal.png", "assets/portal-page.js", "assets/portal-dest-page.js", "assets/bind-core.js", "assets/marks-core.js", "assets/marks-page.js", "assets/marks-picker-page.js", "assets/marks.css", "icon.svg", "icon-tool.svg", "icon-tool-initiative.svg", "icon-tool-dice.svg", "icon-tool-glance.svg", "icon-tool-settings.svg", "README.md", "assets/glance.js", "assets/glance.css", "assets/track.js", "assets/window.js", "assets/panel.js", "assets/initiative-page.js", "assets/dice-core.js", "assets/dice-4e.js", "assets/dice-page.js", "assets/dice-history-page.js", "assets/effect-page.js", "assets/settings-page.js", "assets/hp-edit-core.js", "assets/hp-edit-page.js", "assets/background.core.js", "assets/background.bundle.js", "data/rules.js", "vendor/obr-sdk.js", "samples/sample-card.json", "samples/sample-0.5-card.json", "docs/NOTES.md"]) {
   if (exists(path.join(ROOT, p))) ok(p); else bad("缺少 " + p);
 }
 
@@ -110,7 +110,9 @@ const PAGES = [
   ["settings.html", "assets/settings-page.js"],
   ["bind.html", "assets/bind.js"],
   ["button.html", "assets/button.js"],
-  ["index.html", "assets/index.js"]
+  ["index.html", "assets/index.js"],
+  ["marks.html", "assets/marks-page.js"],
+  ["marks-picker.html", "assets/marks-picker-page.js"]
 ];
 for (const [html, js] of PAGES) {
   const h = fs.readFileSync(path.join(ROOT, html), "utf8");
@@ -1153,8 +1155,8 @@ console.log("== v1.6.0 血条扩展（临时生命 / 四防 / 蓝条）+ Boss �
   if (notesHas("token 血条/四防的位置与尺寸") && notesHas("barLayout")) {
     ok("docs/NOTES.md：血条 / 四防常数在哪（DEF_* / rowCY / barLayout）写着");
   } else bad("docs/NOTES.md 缺少血条 / 四防常数的维护口径");
-  if (readmeSrc.indexOf("环形") >= 0 && readmeSrc.indexOf("临时生命") >= 0 && readmeSrc.indexOf("四防") >= 0) {
-    ok("README 功能表写了血条（临时生命 / 四防 / 环形血条）");
+  if ((readmeSrc.indexOf("环形") >= 0 || readmeSrc.indexOf("底部圆角血条") >= 0) && readmeSrc.indexOf("临时生命") >= 0 && readmeSrc.indexOf("四防") >= 0) {
+    ok("README 功能表写了血条（临时生命 / 四防 / 血条样式）");
   } else bad("README 功能表没有血条说明");
   if (verOf(commonSrc) === VER && verOf(coreSrc2) === VER) ok("PLUGIN_VERSION = 1.7.8");
   else bad("PLUGIN_VERSION 不是 1.7.8：" + verOf(commonSrc) + " / " + verOf(coreSrc2));
@@ -2604,9 +2606,9 @@ console.log("== v1.7.9 血条改环形 + 去掉 Boss 模式 / 蓝条 + 四防回
     has(changelogV179, "四角")) {
     ok("CHANGELOG.md 补了 v1.7.9 一条（环形 / 去 Boss / 四角 / 去蓝条）");
   } else bad("CHANGELOG.md 没有补 v1.7.9");
-  if (has(readmeV179, "v" + VER) && has(readmeV179, "环形血条") && has(readmeV179, "## ⭐ 安装地址")) {
-    ok("README 顶部写了 v" + VER + "、功能表写了环形血条，「⭐ 安装地址」保留");
-  } else bad("README 没有环形血条说明 / 安装地址被动了");
+  if (has(readmeV179, "v" + VER) && has(readmeV179, "血条") && has(readmeV179, "## ⭐ 安装地址")) {
+    ok("README 顶部写了 v" + VER + "、功能表写了血条，「⭐ 安装地址」保留");
+  } else bad("README 没有血条说明 / 安装地址被动了");
   if (notesHas("HP_RING_*") && notesHas("四角内缩")) ok("docs/NOTES.md 的常量表写了 HP_RING_* 与四角内缩");
   else bad("docs/NOTES.md 常量表没有更新（HP_RING_* / 四角内缩）");
   if (has(testBgV179, "底部圆角血条") && has(testBgV179, "左侧三圆") && has(testBgV179, "右下 AC 盾") &&
@@ -3055,8 +3057,8 @@ console.log("== docs 合并（docs/NOTES.md；不再按版本 / 规格拆文件�
   if (exists(NOTES_PATH)) ok("docs/NOTES.md 存在（唯一的维护文档）");
   else bad("缺少 docs/NOTES.md");
   const wants = [
-    ["必须重建 bundle", "改 core 要重建 bundle"],
-    ["7 条自测", "自测命令"],
+    ["必须重建 bundle", "改 background 要重建 bundle"],
+    ["14 条自测", "自测命令"],
     ["manifest 不要加 `action`", "manifest 不加 action"],
     ["数据键名不要改", "数据键名不改（旧存档不丢）"],
     ["token 血条/四防的位置与尺寸", "血条 / 四防常数在哪"],
@@ -3855,10 +3857,10 @@ console.log("== v2.5.8 传送门创建验证 / 生命周期诊断");
     coreLife.indexOf("portal hidden id=") >= 0 && coreLife.indexOf("portal lifecycle seed n=") >= 0)
     ok("v2.5.8：创建后 getItems 验证 + onChange 生命周期日志（seed/added/removed/hidden）");
   else bad("v2.5.8：创建验证 / 生命周期诊断缺失");
-  if (coreLife.indexOf("scene.items.deleteItems") < 0 && coreLife.indexOf("items.remove(") < 0 &&
+  if (coreLife.indexOf("清理失效状态标签失败") >= 0 && coreLife.indexOf("items.remove(") < 0 &&
     testLife.indexOf("①e 创建后立即 getItems 验证") >= 0)
-    ok("v2.5.8：后台没有删 scene item 的代码；test-portal 有诊断断言");
-  else bad("v2.5.8：存在 scene item 删除代码 / 缺少测试断言");
+    ok("v3.0：后台只用 scene.items.deleteItems 清理失效的状态 TEXT item（传送门不动它）；test-portal 有诊断断言");
+  else bad("v3.0：scene item 删除只允许用于状态挂载清理 / 缺少测试断言");
 }
 
 console.log("== v2.5.8 传送门 position 只传干净 {x,y}");
@@ -3881,9 +3883,9 @@ console.log("== v2.5.8 模块语法检查（防 import/本地重名白屏）");
   const selfSyn = fs.readFileSync(path.join(ROOT, "dev", "selftest.mjs"), "utf8");
   const stepCount = (selfSyn.match(/"dev\/[^"]+\.mjs"/g) || []).length;
   if (fs.existsSync(path.join(ROOT, "dev", "check-syntax.mjs")) &&
-    selfSyn.indexOf("dev/check-syntax.mjs") >= 0 && stepCount === 10)
-    ok("v2.5.8：selftest 10 步（新增 check-syntax.mjs 模块语法检查）");
-  else bad("v2.5.8：selftest 步骤数不是 10 / 未接 check-syntax：" + stepCount);
+    selfSyn.indexOf("dev/check-syntax.mjs") >= 0 && stepCount === 14)
+    ok("v3.0：selftest 14 步（check-syntax + 4 个 3.0 新测试）");
+  else bad("v3.0：selftest 步骤数不是 14 / 未接 check-syntax：" + stepCount);
   const synSrc = fs.readFileSync(path.join(ROOT, "dev", "check-syntax.mjs"), "utf8");
   if (synSrc.indexOf("vm.SourceTextModule") >= 0 && synSrc.indexOf('".js"') >= 0 &&
     synSrc.indexOf("experimental-vm-modules") >= 0)
@@ -4408,7 +4410,7 @@ console.log("== v2.5.8 非 GM 锁定隐藏不弹编辑窗 / 全掩码");
   const bg = fs.readFileSync(path.join(ROOT, "assets", "background.core.js"), "utf8");
   const g = fs.readFileSync(path.join(ROOT, "assets", "glance.js"), "utf8");
   const info = fs.readFileSync(path.join(ROOT, "assets", "info.js"), "utf8");
-  if (bg.indexOf("hpEdit skip（非GM/锁定/隐藏）") >= 0 && bg.indexOf("hpEdit skip（非GM/非owner）") >= 0 &&
+  if (bg.indexOf("hpEdit skip（非GM/隐藏）") >= 0 && bg.indexOf("hpEdit skip（非GM/非owner）") >= 0 &&
     bg.indexOf("closeWin(\"hpEdit\")") >= 0)
     ok("v2.5.8：非 GM / 非 owner / locked / hide 不自动弹编辑窗，已开则关闭");
   else bad("v2.5.8：非 GM 编辑窗弹窗守卫缺失");

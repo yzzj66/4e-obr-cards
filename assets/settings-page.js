@@ -21,7 +21,8 @@
 import {
   ID_SETTINGS_WIN, PLUGIN_VERSION, onReady, readDiceAnim, readDiceHistAutostart, readStripAutostart,
   writeDiceAnim, writeDiceHistAutostart, writeStripAutostart,
-  getRoomUsage, clearRoomRolls, clearRoomCards, readDiceSpeedPref, cycleDiceSpeedPref, readDiceAutoOpenPref, setDiceAutoOpenPref
+  getRoomUsage, clearRoomRolls, clearRoomCards, cleanupLegacyRoomData, collectDiagnosticReport, openMarksConfig, esc,
+  readDiceSpeedPref, cycleDiceSpeedPref, readDiceAutoOpenPref, setDiceAutoOpenPref
 } from "./common.js";
 import { createWindow, feedback, closeSelf } from "./window.js";
 
@@ -196,6 +197,10 @@ const roomRefreshBtn = document.getElementById("room-refresh");
 const roomCleanRollsBtn = document.getElementById("room-clean-rolls");
 const roomCleanCardsBtn = document.getElementById("room-clean-cards");
 const roomOutEl = document.getElementById("room-clean-out");
+const roomLegacyEl = document.getElementById("room-legacy");
+const roomLegacyBytesEl = document.getElementById("room-legacy-bytes");
+const roomLegacyOutEl = document.getElementById("room-legacy-out");
+const roomCleanLegacyBtn = document.getElementById("room-clean-legacy");
 
 const kb = function (n) {
   return (n / 1024).toFixed(1) + " KB";
@@ -238,6 +243,21 @@ async function renderRoom() {
   }
   if (roomRollsEl) roomRollsEl.textContent = info.rows + " 条";
   if (roomInitEl) roomInitEl.textContent = info.entries + " 条";
+  if (roomLegacyEl) {
+    const legacy = Array.isArray(info.legacy) ? info.legacy : [];
+    if (!legacy.length) {
+      roomLegacyEl.innerHTML = "<li>没有旧版残留（干净）。</li>";
+      if (roomLegacyBytesEl) roomLegacyBytesEl.textContent = "0 KB";
+    } else {
+      roomLegacyEl.innerHTML = legacy.map(function (r) {
+        const detail = r.kind === "rolls"
+          ? (r.rows + " 条旧骰子记录 · 可清理")
+          : (r.entries + " 条旧先攻名单 · " + (r.cleanable ? "已迁移，可清理" : (r.migrated ? "比迁移时间新，暂不清" : "未迁移，不能清")));
+        return "<li><code>" + esc(r.key) + "</code> · " + kb(r.bytes) + " · " + detail + "</li>";
+      }).join("");
+      if (roomLegacyBytesEl) roomLegacyBytesEl.textContent = kb(info.legacyBytes || 0);
+    }
+  }
 }
 
 /* v2.5.8：骰子动画速度（标准/快速/关闭），effect-page 读取同一个 localStorage。 */
@@ -308,10 +328,97 @@ function makeCleaner(btn, label, run) {
 
 makeCleaner(roomCleanRollsBtn, "清理骰子历史", clearRoomRolls);
 makeCleaner(roomCleanCardsBtn, "清空角色卡", clearRoomCards);
+makeCleaner(roomCleanLegacyBtn, "清理旧版残留", async function () {
+  const res = await cleanupLegacyRoomData();
+  if (res && res.ok && roomLegacyOutEl) {
+    roomLegacyOutEl.textContent = res.cleared && res.cleared.length
+      ? ("已清理：" + res.cleared.join("、") + (res.backupKey ? "；备份在 " + res.backupKey : ""))
+      : ("没有可安全清理的旧键" + (res.skipped && res.skipped.length ? "（保留：" + res.skipped.join("、") + "）" : ""));
+  } else if (res && res.message && roomLegacyOutEl) {
+    roomLegacyOutEl.textContent = res.message;
+  }
+  await renderRoom();
+  return res;
+});
 if (roomRefreshBtn) {
   roomRefreshBtn.addEventListener("click", function () {
     if (roomOutEl) roomOutEl.textContent = "";
     void renderRoom();
+  });
+}
+
+/* ---------------- v3.0：状态挂载入口 ---------------- */
+const openMarksBtn = document.getElementById("set-open-marks");
+if (openMarksBtn) {
+  openMarksBtn.addEventListener("click", function () {
+    void openMarksConfig().then(function (ok) {
+      if (!ok) feedback("打不开状态配置：后台脚本没有响应", "WARNING");
+    });
+  });
+}
+
+/* ---------------- v3.0：一键诊断导出 ---------------- */
+const diagCopyBtn = document.getElementById("diag-copy");
+const diagDownloadBtn = document.getElementById("diag-download");
+const diagOutEl = document.getElementById("diag-out");
+const diagStatusEl = document.getElementById("diag-status");
+let diagBusy = false;
+async function buildDiagnostics() {
+  if (diagBusy) return null;
+  diagBusy = true;
+  if (diagStatusEl) diagStatusEl.textContent = "正在收集诊断信息…";
+  try {
+    const report = await collectDiagnosticReport({});
+    const text = JSON.stringify(report, null, 2);
+    if (diagOutEl) { diagOutEl.hidden = false; diagOutEl.textContent = text; }
+    if (diagStatusEl) diagStatusEl.textContent = "已生成（" + (text.length / 1024).toFixed(1) + " KB）" +
+      (report.backgroundOnline ? "；后台已响应" : "；后台未响应（只包含页面侧信息）");
+    window.__4eLastDiag = report;
+    return text;
+  } catch (e) {
+    if (diagStatusEl) diagStatusEl.textContent = "诊断生成失败：" + msgOf(e);
+    return null;
+  } finally { diagBusy = false; }
+}
+if (diagCopyBtn) {
+  diagCopyBtn.addEventListener("click", async function () {
+    const text = await buildDiagnostics();
+    if (!text) return;
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (eClip) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        ok = document.execCommand("copy");
+        ta.remove();
+      } catch (eExec) { ok = false; }
+    }
+    if (diagStatusEl) diagStatusEl.textContent = ok ? "已复制诊断信息到剪贴板" : "复制失败：请在下方文本框全选复制，或直接点「下载诊断 JSON」";
+  });
+}
+if (diagDownloadBtn) {
+  diagDownloadBtn.addEventListener("click", async function () {
+    const text = await buildDiagnostics();
+    if (!text) return;
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const a = document.createElement("a");
+      const u = URL.createObjectURL(blob);
+      a.href = u;
+      a.download = "4enext-diagnostic-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 1000);
+      if (diagStatusEl) diagStatusEl.textContent = "已下载诊断 JSON";
+    } catch (eDl) {
+      if (diagStatusEl) diagStatusEl.textContent = "下载失败：" + msgOf(eDl);
+    }
   });
 }
 

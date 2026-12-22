@@ -1,6 +1,6 @@
 # 开发笔记 / NOTES
 
-> 维护口径（2026-12 更新，对应 v2.5.8）。**运行插件不需要本文件。**
+> 维护口径（2026-12 更新，对应 v3.0.0）。**运行插件不需要本文件。**
 > v1.x 的逐版本细节、踩坑过程已收进 `CHANGELOG.md`；这里只留当前仍然有效的约束、常数位置和排查入口。
 > 3.0 计划见工作区 `docs/3.0-handoff.md` / `docs/3.0-plan.md`（不在本仓库里）。
 
@@ -8,7 +8,8 @@
 
 ```
 根目录    *.html（各窗口页面） / manifest.json + manifest.relative.json / 图标
-assets/   所有 JS/CSS；background.core.js 是后台源码（经典脚本），background.bundle.js 是拼好的产物
+assets/   所有 JS/CSS；background/*.js 是后台源码分段（按文件名固定顺序），
+          background.core.js 是构建生成的整份兼容源，background.bundle.js 是浏览器加载的产物
           info/glance/track/hp-edit/initiative/dice*/portal* 等页面脚本为 ES 模块
 data/     rules.js（离线规则索引：HP / 防御 / 先攻 / 速度）与 card-index.js（威能/专长索引）
 vendor/   obr-sdk.js（Owlbear SDK，已内嵌，离线可用）
@@ -19,8 +20,8 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 
 ## 改代码的注意事项
 
-1. 改了 `assets/background.core.js` 必须重建 bundle：`node dev/build-background.mjs`，否则后台不生效。
-2. 改完跑 `node dev/selftest.mjs`（历史上叫「7 条自测」，现在是 **10 条自测**：check / test-background / test-initiative / test-track / test-dice / test-geometry / test-import / test-glance2 / test-portal / check-syntax），必须 **10/10、exit 0**。`dev/check.mjs` 会额外 spawn `dev/test-info-click.mjs` 与 `dev/test-cards.mjs`。
+1. 改后台逻辑请改 `assets/background/*.js` 分段后运行 `node dev/build-background.mjs`（必须重建 bundle）：它会按文件名顺序拼接并生成 `assets/background.core.js` 与 `assets/background.bundle.js`，不要直接改生成物，否则会被覆盖。
+2. 改完跑 `node dev/selftest.mjs`（现在是 **14 条自测**：check / test-background / test-initiative / test-track / test-dice / test-geometry / test-import / test-glance2 / test-portal / check-syntax / test-v3 / test-v3-hp / test-v3-bind / test-v3-cleanup），必须 **14/14、exit 0**。`dev/check.mjs` 会额外 spawn `dev/test-info-click.mjs` 与 `dev/test-cards.mjs`。
 3. `manifest.json` 的 `description` 不能超过 128 字符；**manifest 不要加 `action` 字段**（实测会导致加载失败）；仓库根必须有 `.nojekyll`。
 4. **数据键名不要改**（`com.4enext-owlbear/hp`、`/init`、`/combat`、`/cardId`、`/in-init` 等），改了旧存档会丢。新键命名沿用 `NS + "/..."`。
 5. `dev/fixtures/`（真实角色卡样例）与 `dev/certs/`（本地证书）永不提交、不进发布包。
@@ -31,12 +32,13 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 
 | 要调什么 | 去哪改 |
 |---|---|
-| token 血条/四防的位置与尺寸 | `assets/background.core.js` 顶部 `HP_RING_*`（环径 7s / 环厚、48 段）与 `DEF_*`（直径 22s / 四角内缩 8s / 颜色）；几何集中在 `barLayout()`（`getItemBounds` 中心/边界 → 环/四防位置、文字自适应降字号） |
-| `hp-edit` 血条编辑窗 | `hp-edit.html` / `assets/hp-edit-page.js` / `assets/hp-edit-core.js`（表单、写入校验、只读/锁定判断）；后台打开/跟随逻辑在 `background.core.js` 的 hpEdit 段 |
-| 先攻条尺寸 | `assets/background.core.js` 的 `STRIP_H_ALLOWED` / `stripSizeFor`（折叠 120×40，展开 720×170/180/200，仅视口太窄时缩到下限）；页面只发 `{op:"size"}` 与指针位移，后台用同一 popover id 重开 |
+| token 血条/四防的位置与尺寸 | `assets/background/50-hpbar.js` 的 `HP_RING_*`（环径 7s / 环厚、48 段）与 `DEF_*`（直径 22s / 四角内缩 8s / 颜色）；几何集中在 `barLayout()`（`getItemBounds` 中心/边界 → 环/四防位置、文字自适应降字号） |
+| `hp-edit` 血条编辑窗 | `hp-edit.html` / `assets/hp-edit-page.js` / `assets/hp-edit-core.js`（表单、写入校验、权限/可见性判断、首屏 token 数据）；后台打开/跟随逻辑在 `assets/background/20-windows.js` 的 hpEdit 段 |
+| 先攻条尺寸 | `assets/background/20-windows.js` 的 `STRIP_H_ALLOWED` / `stripSizeFor`（折叠 120×40，展开 720×170/180/200，仅视口太窄时缩到下限）；页面只发 `{op:"size"}` 与指针位移，后台用同一 popover id 重开 |
 | 骰子动画手感 | `assets/dice-core.js` 的 `FX_*` 时间/尺寸常数 + `assets/ui.css` 末尾 `@keyframes fx-*` |
-| 窗口默认尺寸 | `assets/background.core.js` 的 `WINS` 表（各 popover 的默认宽高/注册） |
+| 窗口默认尺寸 | `assets/background/20-windows.js` 的 `WINS` 表（各 popover 的默认宽高/注册，含 marks） |
 | 速览布局/掩码 | `assets/glance.js`（`renderGlanceHTML` / `deriveGlance`）、`assets/glance.css`、`assets/info.js`（自动高度、窗口模式、掩码开关） |
+| 状态挂载 | `assets/marks-core.js`（配置/布局纯函数）、`assets/marks-page.js` + `marks.html`（GM 配置）、`assets/marks-picker-page.js` + `marks-picker.html`（右键选择器）、`assets/marks.css` |
 
 ## 数据键（v2.5 起）
 
@@ -53,6 +55,9 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 | `com.4enext-owlbear/initiative` | room/scene metadata | 旧整份先攻名单（仅迁移前只读回退 / 迁移源；新代码不再写） |
 | `.../in-init` | token metadata | 「已在先攻」布尔镜像（右键菜单互斥用；GM 写全桌、玩家写自己） |
 | `.../init-preset` | token metadata | 血条窗「先攻」预设（= 先攻加值） |
+| `.../init-bonus` | token metadata | v3.0 独立先攻加值缓存 `{v:1,bonus,cardId,updatedAt}`；移出/解绑后重新加入用它兜底 |
+| `.../marks` | room metadata（满则 scene） | v3.0 状态挂载配置（`{v:1,textSize,opacity,stroke,groups,labels,updatedAt}`，默认约 1.4KB） |
+| `.../mark` | TEXT item metadata | v3.0 状态挂载项 `{v:1,tokenId,labelId,name,direction,color,size,opacity,stroke,updatedAt}`；item `attachedTo` token |
 | `.../portal` 等 | token / scene metadata | 传送门 |
 | `4enext/dice-history/<roomId>` | localStorage | 骰子记录（≤100 条，按房间隔离）；旧房间 `com.4enext-owlbear/rolls` 只作迁移残留 |
 | `4enext/init-backup/<roomId>` | localStorage | 旧先攻名单迁移前备份 |

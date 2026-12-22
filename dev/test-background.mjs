@@ -22,6 +22,8 @@ const all = (name) => calls.filter((c) => c[0] === name);
 const noopUnsub = () => () => {};
 
 // --- 假场景：一枚带血量的 IMAGE token ---
+const MarksCore = await import("../assets/marks-core.js");
+globalThis.__4eMarksCore = MarksCore;
 const TOKEN_ID = "tok-1";
 const HP_KEY = "com.4enext-owlbear/hp";
 const token = {
@@ -145,6 +147,16 @@ const OBR = {
         record("scene.items.updateItems", drafts);
         return Promise.resolve();
       },
+      addItems(items) {
+        record("scene.items.addItems", items);
+        sceneItems = sceneItems.concat((items || []).map((it) => JSON.parse(JSON.stringify(it))));
+        return Promise.resolve();
+      },
+      deleteItems(ids) {
+        record("scene.items.deleteItems", ids);
+        sceneItems = sceneItems.filter((it) => !ids.includes(it.id));
+        return Promise.resolve();
+      },
       onChange(fn) { record("scene.items.onChange", true); itemsChangeCbs.push(fn); return noopUnsub(); }
     },
     local: {
@@ -219,7 +231,7 @@ globalThis.localStorage = {
 // 这里传打桩版本，才能在不装 SDK 的情况下验证血条代码真的在跑。
 let readyCb = null;
 let sceneReadyCb = null;
-const run = new Function("OBR", "buildCurve", "buildShape", "buildText", CORE + "\nreturn { boot: typeof boot === 'function' ? boot : null, hasHpBarData: typeof hasHpBarData === 'function' ? hasHpBarData : null, openGlance: typeof openGlance === 'function' ? openGlance : null, maybeAutoOpenDiceHistory: typeof maybeAutoOpenDiceHistory === 'function' ? maybeAutoOpenDiceHistory : null, openWin: typeof openWin === 'function' ? openWin : null, onWinResize: typeof onWinResize === 'function' ? onWinResize : null, readWinSize: typeof readWinSize === 'function' ? readWinSize : null, pollViewportAnchor: typeof pollViewportAnchor === 'function' ? pollViewportAnchor : null, reanchorButton: typeof reanchorButton === 'function' ? reanchorButton : null, installViewportAnchor: typeof installViewportAnchor === 'function' ? installViewportAnchor : null, stopViewportAnchor: typeof stopViewportAnchor === 'function' ? stopViewportAnchor : null, openButton: typeof openButton === 'function' ? openButton : null, closeButton: typeof closeButton === 'function' ? closeButton : null, reclampWins: typeof reclampWins === 'function' ? reclampWins : null };");
+const run = new Function("OBR", "buildCurve", "buildShape", "buildText", CORE + "\nreturn { boot: typeof boot === 'function' ? boot : null, hasHpBarData: typeof hasHpBarData === 'function' ? hasHpBarData : null, openGlance: typeof openGlance === 'function' ? openGlance : null, maybeAutoOpenDiceHistory: typeof maybeAutoOpenDiceHistory === 'function' ? maybeAutoOpenDiceHistory : null, openWin: typeof openWin === 'function' ? openWin : null, onWinResize: typeof onWinResize === 'function' ? onWinResize : null, readWinSize: typeof readWinSize === 'function' ? readWinSize : null, pollViewportAnchor: typeof pollViewportAnchor === 'function' ? pollViewportAnchor : null, reanchorButton: typeof reanchorButton === 'function' ? reanchorButton : null, installViewportAnchor: typeof installViewportAnchor === 'function' ? installViewportAnchor : null, stopViewportAnchor: typeof stopViewportAnchor === 'function' ? stopViewportAnchor : null, openButton: typeof openButton === 'function' ? openButton : null, closeButton: typeof closeButton === 'function' ? closeButton : null, reclampWins: typeof reclampWins === 'function' ? reclampWins : null, syncMarksScene: typeof syncMarksScene === 'function' ? syncMarksScene : null, buildDiagSnapshot: typeof buildDiagSnapshot === 'function' ? buildDiagSnapshot : null, onMarksMenuClick: typeof onMarksMenuClick === 'function' ? onMarksMenuClick : null };");
 const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEXT"));
 
 (async () => {
@@ -571,10 +583,10 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
   } else if (!addMenu.icons[0].filter.some || addMenu.icons[0].filter.some[0].operator !== "!=" ||
     !removeMenu.icons[0].filter.some || removeMenu.icons[0].filter.some[0].value !== true) {
     bad("血条菜单的 filter 不对（添加要 != true、移除要 == true）");
-  } else if (menusV16.length !== 9) {
-    bad("右键菜单总数不是 9（绑定 + 加入 / 隐形加入 + 移出先攻 + 添加 / 移除血条 + 编辑血条 + 编辑传送门 + 速览）：" + menusV16.length);
+  } else if (menusV16.length !== 13) {
+    bad("右键菜单总数不是 13（3.0 新增绑定并加入先攻 / 修复绑定 / 解除绑定 / 状态）：" + menusV16.length);
   } else {
-    ok("右键 9 项：绑定 / 加入先攻 ×2 / 移出先攻 / 添加 · 移除血条 / 编辑血条 / 编辑传送门 / 速览；" +
+    ok("右键 13 项：绑定 / 绑定并加入先攻 / 修复绑定 / 解除绑定 / 状态 / 加入先攻 ×2 / 移出先攻 / 添加 · 移除血条 / 编辑血条 / 编辑传送门 / 速览；" +
       "**没有**「显示为 Boss」「隐藏 Boss」（v1.7.9 已删），filter 用 != 覆盖 undefined 与 false");
   }
 
@@ -1934,6 +1946,61 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
       bad("编辑窗页面没有接 hpEditReadOnly / 没有「已锁定」提示（只读不会生效）");
     } else ok("Boss 锁：locked → 非城主只读（藏保存 + 提示「已锁定」）、城主照常能改；页面真的接了这条判定");
   }
+
+  /* ---- v3.0：状态挂载 syncMarksScene（读配置 → 重排 TEXT → 停用后清理） ---- */
+  if (BG.syncMarksScene) {
+    const MK = "com.4enext-owlbear/marks";
+    const MI = "com.4enext-owlbear/mark";
+    const markToken = {
+      id: "v3-mark-token", type: "IMAGE", name: "状态测试 token", createdUserId: "user-gm",
+      position: { x: 100, y: 110 }, width: 100, height: 80, scale: { x: 1, y: 1 }, metadata: {}
+    };
+    sceneItems.push(markToken);
+    const markItem = {
+      id: "v3-mark-item", type: "TEXT", attachedTo: "v3-mark-token", visible: true, locked: true,
+      position: { x: 0, y: 0 }, metadata: { [MI]: { v: 1, tokenId: "v3-mark-token", labelId: "a", name: "旧" } },
+      text: { plainText: "旧", type: "PLAIN", width: "AUTO", height: "AUTO", style: { fontSize: 16 } }
+    };
+    sceneItems.push(markItem);
+    const mkCfg = {
+      v: 1, textSize: 22, opacity: 0.88, stroke: 2.5, updatedAt: Date.now(),
+      groups: [{ id: "g", name: "状态" }],
+      labels: [{ id: "a", name: "目盲", dir: "top", color: "#ffd166", active: true, group: "g" },
+        { id: "b", name: "倒地", dir: "bottom", color: "#7aa2f7", active: true, group: "g" }]
+    };
+    roomMeta[MK] = mkCfg;
+    await BG.syncMarksScene();
+    const afterSync = sceneItems.filter((it) => it.id === "v3-mark-item")[0];
+    if (afterSync && afterSync.text && afterSync.text.plainText === "目盲" &&
+      afterSync.text.style && afterSync.text.style.fillColor === "#ffd166" &&
+      afterSync.text.style.fontSize === 22 && afterSync.position.y < 110 &&
+      afterSync.metadata[MI] && afterSync.metadata[MI].labelId === "a" &&
+      afterSync.layer === "TEXT" && afterSync.disableHit === true && afterSync.locked === true) {
+      ok("v3.0：syncMarksScene 按配置重写 TEXT item（文字/颜色/字号/方向位置 / KEY_MARK_ITEM / 不可点）");
+    } else {
+      bad("v3.0：syncMarksScene 没有正确重排已挂标签：" + JSON.stringify(afterSync));
+    }
+    roomMeta[MK] = Object.assign({}, mkCfg, {
+      labels: [{ id: "a", name: "目盲", dir: "top", color: "#ffd166", active: false, group: "g" }]
+    });
+    await BG.syncMarksScene();
+    if (!sceneItems.some((it) => it.id === "v3-mark-item")) ok("v3.0：标签停用后 syncMarksScene 清理已挂 TEXT item");
+    else bad("v3.0：标签停用后已挂 TEXT item 还在");
+    delete roomMeta[MK];
+    sceneItems = sceneItems.filter((it) => it.id !== "v3-mark-token" && it.id !== "v3-mark-item");
+  } else bad("v3.0：background 没暴露 syncMarksScene 测试钩子");
+
+  /* ---- v3.0：诊断快照（日志环形缓冲 + 角色/房间/窗口信息） ---- */
+  if (BG.buildDiagSnapshot) {
+    const snap = await BG.buildDiagSnapshot();
+    if (snap && snap.app === "4eNEXT to Owlbear" && snap.version && Array.isArray(snap.logs) &&
+      snap.logs.length > 0 && snap.logs.length <= 200 && snap.room &&
+      snap.room.bytes > 0 && Array.isArray(snap.room.keys)) {
+      ok("v3.0：buildDiagSnapshot 输出版本 / 角色 / 房间用量 / 最近日志（" + snap.logs.length + " 条）");
+    } else {
+      bad("v3.0：buildDiagSnapshot 输出不完整：" + JSON.stringify(snap && { version: snap.version, logs: snap.logs && snap.logs.length, room: snap.room }));
+    }
+  } else bad("v3.0：background 没暴露 buildDiagSnapshot 测试钩子");
 
   finish();
 })();

@@ -516,5 +516,73 @@ else bad("清骰子历史没生效：" + JSON.stringify({ clean, rows: usageAfte
 if (usageAfter.bytes <= CC.ROOM_MAX_BYTES) ok("清理后房间数据 " + usageAfter.bytes + " 字符（≤ 14 KB）");
 else bad("清理后仍然超预算：" + usageAfter.bytes);
 
+/* ---------------------------------------------------------------------------
+ * 10. v3.0.0（4E NEXT 0.5）：新增可选字段 pack / unpack 往返
+ *     短键、空值不存、旧 3 项伤害数组兼容、旧 glanceNote 回落、dieUp 第 4 项
+ * ------------------------------------------------------------------------- */
+console.log("== 10 0.5 可选字段：pack / unpack 往返（短键 / 空值不存 / dieUp 数组兼容）");
+{
+  const save05 = JSON.parse(fs.readFileSync(path.join(ROOT, "samples", "sample-0.5-card.json"), "utf8"));
+  const c05 = save05.pages.character;
+  const w05 = CC.packCard(c05);
+  const b05 = CC.unpackCard(w05);
+  const NEW = { rs: "resistances", sav: "saveBonuses", gn: "glanceNotes", wd: "weaponDieSteps", hd: "hybridDefenseChoices", xe: "extraSlotEnhance", sr: "subraceId", rc: "raceChoices", re: "raceElementalSoul" };
+  const missing = Object.keys(NEW).filter((k) => !(k in w05));
+  if (!missing.length) ok("0.5：精简格式用短键存了 9 个新字段（" + Object.keys(NEW).join("/") + "）");
+  else bad("0.5：精简格式缺新字段短键：" + missing.join(","));
+  const sameNew = Object.keys(NEW).every((k) => eq(b05[NEW[k]], c05[NEW[k]]));
+  if (sameNew) ok("0.5：unpack 后 9 个新字段与原始 Character 完全一致");
+  else bad("0.5：unpack 后新字段丢失：" + JSON.stringify(Object.keys(NEW).filter((k) => !eq(b05[NEW[k]], c05[NEW[k]]))));
+  if (w05.cm && w05.cm.d[0] && w05.cm.d[0].length === 4 && w05.cm.d[0][3] === 1 &&
+    b05.combatMods.damages[0].dieUp === 1)
+    ok("0.5：combatMods.damages[].dieUp 存进第 4 项并还原成 dieUp=1");
+  else bad("0.5：dieUp 没存进伤害数组第 4 项：" + JSON.stringify(w05.cm && w05.cm.d));
+  const wOld = JSON.parse(JSON.stringify(w05));
+  wOld.cm.d = wOld.cm.d.map((r) => r.slice(0, 3));
+  delete wOld.rs; delete wOld.sav; delete wOld.gn; delete wOld.wd; delete wOld.hd;
+  delete wOld.xe; delete wOld.sr; delete wOld.rc; delete wOld.re;
+  let bOld = null;
+  try { bOld = CC.unpackCard(wOld); } catch (eOld) { bad("0.5：旧 3 项伤害数组 unpack 抛错：" + eOld.message); }
+  if (bOld && bOld.combatMods.damages[0].dieUp === undefined &&
+    eq(bOld.resistances, []) && eq(bOld.weaponDieSteps, {}) && eq(bOld.raceChoices, {}))
+    ok("0.5：旧 3 项伤害数组 / 无新短键的旧卡可读（dieUp 缺省、新字段空容器）");
+  else bad("0.5：旧 3 项数组兼容失败");
+  if (eq(CC.packCard(b05), w05)) ok("0.5：pack → unpack → pack 字节稳定（幂等）");
+  else bad("0.5：0.5 字段二次 pack 不幂等");
+  const newKeys = Object.keys(NEW);
+  if (newKeys.every((k) => !(k in wire))) ok("0.5：旧 sample-card 没有新字段 → 不写任何新短键（空值不存）");
+  else bad("0.5：空值也写了新短键：" + newKeys.filter((k) => k in wire).join(","));
+  const cEmpty = JSON.parse(JSON.stringify(c05));
+  cEmpty.resistances = []; cEmpty.saveBonuses = []; cEmpty.glanceNotes = [];
+  cEmpty.weaponDieSteps = {}; cEmpty.hybridDefenseChoices = {}; cEmpty.extraSlotEnhance = {};
+  cEmpty.subraceId = ""; cEmpty.raceChoices = {}; cEmpty.raceElementalSoul = "";
+  {
+    const we = CC.packCard(cEmpty);
+    const extra = newKeys.filter((k) => k in we);
+    if (!extra.length) ok("0.5：空数组 / 空对象 / 空串的新字段一个都不存");
+    else bad("0.5：空值字段仍写入：" + extra.join(","));
+  }
+  const legacy = JSON.parse(JSON.stringify(c05));
+  delete legacy.glanceNotes;
+  legacy.glanceNote = "旧版单字符串备注";
+  const legacyBack = CC.unpackCard(CC.packCard(legacy));
+  if (eq(legacyBack.glanceNotes, ["旧版单字符串备注"]) && CC.packCard(legacy).gn[0] === "旧版单字符串备注")
+    ok("0.5：旧 glanceNote 单字符串会回落成 glanceNotes 数组（算 0.5 兼容）");
+  else bad("0.5：旧 glanceNote 兼容失败");
+  const both = JSON.parse(JSON.stringify(c05));
+  both.glanceNotes = [];
+  both.glanceNote = "不应复活";
+  if (eq(CC.unpackCard(CC.packCard(both)).glanceNotes, []))
+    ok("0.5：有 glanceNotes 空数组时不回落旧 glanceNote（删空不复活）");
+  else bad("0.5：glanceNotes 删空后旧 glanceNote 复活了");
+  if (eq(G.deriveGlance(b05), G.deriveGlance(c05)) &&
+    G.renderGlanceHTML(b05, { mode: "compact" }) === G.renderGlanceHTML(c05, { mode: "compact" }) &&
+    G.renderGlanceHTML(b05, { mode: "full" }) === G.renderGlanceHTML(c05, { mode: "full" }))
+    ok("0.5：pack/unpack 后 deriveGlance 与 compact/full HTML 完全一致");
+  else bad("0.5：pack/unpack 改动了 0.5 卡数值 / 渲染");
+  if (CC.cardBytes(c05) <= CC.CARD_MAX_BYTES) ok("0.5：带新字段的 sample-0.5 仍 ≤ 2 KB（" + CC.cardBytes(c05) + "）");
+  else bad("0.5：带新字段的 sample-0.5 超 2 KB：" + CC.cardBytes(c05));
+}
+
 console.log(fail ? "\n" + fail + " 个问题" : "\n全部通过");
 process.exit(fail ? 1 : 0);

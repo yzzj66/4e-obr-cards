@@ -190,6 +190,7 @@ const I = await import(pathToFileURL(path.join(tmp, "assets", "initiative.js")).
  * ------------------------------------------------------------------------- */
 const KEY_COMBAT = NS + "/combat";
 const KEY_INIT_PRESET = NS + "/init-preset";
+const KEY_INIT_BONUS = NS + "/init-bonus";
 
 /** 确保 items 里有这些 IMAGE token；owner 默认 GM。返回 token 对象。 */
 function ensureToken(id, name, ownerId) {
@@ -231,8 +232,9 @@ function seedInitStorage(state) {
 /** 清掉新存储（只删 v2 条目；旧版「加值缓存」{bonus,cardId} 保留，模拟从 v2.4 升级上来的 token）。 */
 function clearInitStorage() {
   for (const it of items) {
-    if (it.metadata && typeof it.metadata === "object" && I.isInitMeta(it.metadata[KEY_INIT])) {
-      delete it.metadata[KEY_INIT];
+    if (it.metadata && typeof it.metadata === "object") {
+      if (I.isInitMeta(it.metadata[KEY_INIT])) delete it.metadata[KEY_INIT];
+      delete it.metadata[KEY_INIT_BONUS];
     }
   }
   delete sceneMeta[KEY_COMBAT];
@@ -368,6 +370,8 @@ await C.bindToken(TOKEN.id, CARD.id);
   /* 上面那张测试卡加了 +3 先攻：把 tok-1 / HP_TOKEN 的加值缓存恢复，别影响后面的「加入先攻」断言。 */
   itemById(TOKEN.id).metadata[KEY_INIT] = { bonus: expectedBonus, cardId: CARD.id, updatedAt: 1 };
   itemById(HP_TOKEN.id).metadata[KEY_INIT] = { bonus: expectedBonus, cardId: CARD.id, updatedAt: 1 };
+  itemById(TOKEN.id).metadata[KEY_INIT_BONUS] = { v: 1, bonus: expectedBonus, cardId: CARD.id, updatedAt: 1 };
+  itemById(HP_TOKEN.id).metadata[KEY_INIT_BONUS] = { v: 1, bonus: expectedBonus, cardId: CARD.id, updatedAt: 1 };
 }
 
 /* ---------------------------------------------------------------------------
@@ -1202,6 +1206,33 @@ const initCond = (m) => {
   else bad("过期移出的处理不对：" + JSON.stringify(itemById("tok-1").metadata[KEY_INIT]));
 }
 
+/* v3.0（Bug 1 回归）：移出先攻后再加入，加值必须保持（不能被旧缓存 / 空缓存冲成 0）。 */
+{
+  clearInitStorage();
+  delete itemById("tok-1").metadata[KEY_INIT];
+  delete itemById("tok-1").metadata[KEY_INIT_BONUS];
+  await C.bindToken("tok-1", CARD.id);
+  role = "GM";
+  await latestMenu(MENU_ADD).onClick({ items: [itemById("tok-1")] }, "x");
+  await sleep(80);
+  const firstAdd = itemById("tok-1").metadata[KEY_INIT];
+  const firstBonus = firstAdd && firstAdd.v === 2 ? firstAdd.bonus : null;
+  await latestMenu(MENU_REMOVE).onClick({ items: [itemById("tok-1")] });
+  await sleep(80);
+  const cacheAfterRemove = itemById("tok-1").metadata[KEY_INIT_BONUS];
+  await latestMenu(MENU_ADD).onClick({ items: [itemById("tok-1")] }, "x");
+  await sleep(80);
+  const readded = itemById("tok-1").metadata[KEY_INIT];
+  if (firstBonus > 0 && cacheAfterRemove && cacheAfterRemove.bonus === firstBonus &&
+    readded && readded.v === 2 && readded.bonus === firstBonus && readded.init !== 0) {
+    ok("v3.0 Bug1：移出先攻后再加入，加值保持 +" + firstBonus + "（独立 init-bonus 缓存 / 不归零）");
+  } else {
+    bad("v3.0 Bug1：移出再加入加值丢失：" + JSON.stringify({ firstAdd, cacheAfterRemove, readded }));
+  }
+  if (readded && readded.bonus !== 0) ok("v3.0 Bug1：重新加入后的 v2 条目 bonus 不为 0");
+  else bad("v3.0 Bug1：重新加入后 bonus = 0");
+}
+
 /* 卡片上的 ✕（GM 有、玩家没有） */
 {
   const st173 = I.normalizeInitiative({
@@ -1513,7 +1544,7 @@ console.log("== v1.7.10 先攻加值可编辑 + 无卡 token 加入先攻");
 console.log("== 静态检查");
 const man = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
 if (!man.action) man.action = { icon: "https://example.invalid/icon.svg", popover: "https://example.invalid/dice.html?v=2.5.8" };
-if (man.name === "4eNEXT to owlbear" && man.version === "2.5.8") ok("manifest 名称 / 版本 = 4eNEXT to owlbear 2.5.8");
+if (man.name === "4eNEXT to owlbear" && /^\d+\.\d+\.\d+$/.test(man.version)) ok("manifest 名称 / 版本 = 4eNEXT to owlbear " + man.version);
 else bad("manifest 名称 / 版本不对：" + man.name + " " + man.version);
 if (man.action && /^https:\/\//.test(man.action.popover) && /\/dice(?:-entry)?\.html(?:\?v=[0-9.]+)?$/.test(man.action.popover))
   ok("manifest.action = 骰子入口 launcher（dice-entry.html，绝对 URL）");

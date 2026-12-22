@@ -364,12 +364,15 @@ export async function readItem(itemId) {
   }
 }
 
-/** GM 能改一切；玩家只能改自己放上桌的 token（OBR 的 item 权限就是这样）。 */
+/** v3.0：与 hp-edit-core.mayEditToken 同一口径 —— GM 能改一切；玩家能改自己的 token；
+ *  createdUserId 缺失/空（老 token / 导入 token）按既有兼容处理为可编辑（只读逻辑在写盘时再校验）。 */
 export async function mayEditItem(item) {
   try {
+    if (!item || !item.id) return false;
     const role = await OBR.player.getRole();
     if (role === "GM") return true;
     const id = await OBR.player.getId();
+    if (item.createdUserId == null || item.createdUserId === "") return true;
     return !!(item && id && item.createdUserId === id);
   } catch (e) {
     return false;

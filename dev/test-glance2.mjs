@@ -625,8 +625,8 @@ if (oldState.atkTemp === 0 && oldState.dmgTemp === 0 && oldState.surgeTemp === 0
 {
   const bg = fs.readFileSync(path.join(ROOT, "assets", "background.core.js"), "utf8");
   const g = fs.readFileSync(path.join(ROOT, "assets", "glance.js"), "utf8");
-  if (bg.indexOf("hpEdit skip（非GM/锁定/隐藏）") >= 0 && bg.indexOf("hpEdit skip（非GM/非owner）") >= 0)
-    ok("v2.5.8：非 GM / 非 owner / locked / hide 不自动弹编辑窗");
+  if (bg.indexOf("hpEdit skip（非GM/隐藏）") >= 0 && bg.indexOf("hpEdit skip（非GM/非owner）") >= 0)
+    ok("v3.0：非 GM / 非 owner / hide 不自动弹编辑窗（locked 不再挡 owner）");
   else bad("v2.5.8：编辑窗弹窗守卫缺失");
   if (g.indexOf("value: \"?\"") >= 0 && g.indexOf("locked/hide → HP 与四防（含 AC）全部掩码") >= 0)
     ok("v2.5.8：速览非 GM locked/hide 时 HP+四防（含 AC）全掩码");
@@ -646,9 +646,9 @@ if (oldState.atkTemp === 0 && oldState.dmgTemp === 0 && oldState.surgeTemp === 0
     ok("v2.5.8：GM / 未掩码时四防显示正常数字");
   else bad("v2.5.8：未掩码时数字异常");
   const hpPage = fs.readFileSync(path.join(ROOT, "assets", "hp-edit-page.js"), "utf8");
-  if (hpPage.indexOf("closeSelf(ID_HP_EDIT, \"hpEdit\")") >= 0 && hpPage.indexOf("state.role !== \"GM\" && (lockedForPlayer || viewForGuard.hide") >= 0)
-    ok("v2.5.8：血条编辑窗非 GM + locked/hide → 自动关闭（不是只读显示数字）");
-  else bad("v2.5.8：编辑窗非 GM 自动关闭缺失");
+  if (hpPage.indexOf("closeSelf(ID_HP_EDIT, \"hpEdit\")") >= 0 && hpPage.indexOf("state.role !== \"GM\" && meta && meta.hide === true") >= 0)
+    ok("v3.0：血条编辑窗非 GM + hide → 自动关闭；locked 由 owner 编辑 / 非 owner 只读掩码");
+  else bad("v3.0：编辑窗非 GM / hide 守卫缺失");
 }
 
 /* ---- 0.4.4 导出兼容（用户真实卡「费兹 Fitz」）：速览数值锁定 ---- */
@@ -670,7 +670,8 @@ if (oldState.atkTemp === 0 && oldState.dmgTemp === 0 && oldState.surgeTemp === 0
       ["surgeValue", d.surgeValue, 8], ["surgesMax", d.surgesMax, 7],
       ["initiative", d.initiative, 5], ["speed", d.speed, 6],
       ["passivePerception", d.passivePerception, 16], ["passiveInsight", d.passiveInsight, 11],
-      ["ac", defs.ac, 21], ["fort", defs.fort, 18], ["ref", defs.ref, 22], ["will", defs.will, 15],
+      /* 0.5 规则：混职督军「+1强韧或意志」未选时按 applyClassDefense 缺省取第一项 → 强韧 +1（原 18） */
+      ["ac", defs.ac, 21], ["fort", defs.fort, 19], ["ref", defs.ref, 22], ["will", defs.will, 15],
       ["attack", one(d.attacks).total, 10], ["damage.dice", one(d.damages).dice, "1d8"], ["damage.total", one(d.damages).total, 5]
     ];
     const bads = checks.filter(function (x) { return x[1] !== x[2]; });
@@ -680,6 +681,124 @@ if (oldState.atkTemp === 0 && oldState.dmgTemp === 0 && oldState.surgeTemp === 0
     if (fhtml.indexOf("34") >= 0 && fhtml.indexOf("1d8") >= 0 && fhtml.indexOf("+10") >= 0 && fhtml.indexOf("21") >= 0)
       ok("0.4.4 费兹速览：紧凑 HTML 渲染正常（HP/攻击/四防都在）");
     else bad("0.4.4 费兹速览渲染异常");
+  }
+}
+
+/* ---- v3.0.0（4E NEXT 0.5）：抗力 / 豁免 / 备注、weaponDieSteps、混职防御选择、打包往返 ----
+ * 真实 fitz-0.5.0-export.json 只在本地跑数字；样本 samples/sample-0.5-card.json 永远兜底（CI）。 */
+{
+  const eqj = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const CC05 = await import(pathToFileURL(path.join(tmp, "assets", "cards-core.js")).href);
+  const sample05Path = path.join(ROOT, "samples", "sample-0.5-card.json");
+  const real05Path = path.join(ROOT, "dev", "fixtures", "fitz-0.5.0-export.json");
+  const s05 = JSON.parse(fs.readFileSync(sample05Path, "utf8"));
+  const c05 = s05.pages.character;
+  const d05 = G.deriveGlance(c05);
+  if (eqj(d05.resistances, c05.resistances) && eqj(d05.saveBonuses, c05.saveBonuses) && eqj(d05.glanceNotes, c05.glanceNotes))
+    ok("0.5：deriveGlance 带出 resistances / saveBonuses / glanceNotes");
+  else bad("0.5：deriveGlance 新字段不对");
+  const hC = G.renderGlanceHTML(c05, { mode: "compact", editable: { hp: true, track: true, rest: true }, live: { hp: { cur: d05.hpCur, max: d05.hpMax, temp: 0, surges: d05.surgesMax }, state: null } });
+  const hF = G.renderGlanceHTML(c05, { mode: "full" });
+  const shown = ["gl4-handnotes", "火焰 5", "毒素 +5", "恐惧 -2", "备注一"];
+  if (shown.every((x) => hC.indexOf(x) >= 0 && hF.indexOf(x) >= 0))
+    ok("0.5：compact + full 都渲染抗力 / 豁免 / 备注（火焰 5、毒素 +5、恐惧 -2、备注一）");
+  else bad("0.5：compact / full 缺少三组手记");
+  const cE = clone(c05);
+  cE.resistances = [];
+  cE.saveBonuses = [];
+  cE.glanceNotes = [];
+  const hEC = G.renderGlanceHTML(cE, { mode: "compact" });
+  const hEF = G.renderGlanceHTML(cE, { mode: "full" });
+  if (hEC.indexOf("gl4-handnotes") < 0 && hEF.indexOf("gl4-handnotes") < 0 &&
+    hEC.indexOf("gl4-handchip") < 0 && hEF.indexOf("gl4-handchip") < 0)
+    ok("0.5：resistances / saveBonuses / glanceNotes 为空 → 不渲染区块（无占位）");
+  else bad("0.5：空手记仍渲染占位");
+  const cNo = clone(cE);
+  delete cNo.resistances; delete cNo.saveBonuses; delete cNo.glanceNotes;
+  if (G.renderGlanceHTML(cNo, { mode: "compact" }) === hEC && G.renderGlanceHTML(cNo, { mode: "full" }) === hEF)
+    ok("0.5：缺字段与空数组 HTML 完全一致（不影响旧卡布局/数值）");
+  else bad("0.5：缺字段与空数组 HTML 不一致");
+  const css = fs.readFileSync(path.join(ROOT, "assets", "glance.css"), "utf8");
+  if (css.indexOf(".gl4-handnotes") >= 0 && css.indexOf(".gl4-handchip.resist") >= 0 &&
+    css.indexOf(".gl4-handchip.save") >= 0 && css.indexOf(".gl4-handchip.note") >= 0)
+    ok("0.5：glance.css 有 gl4- 风格的手记样式（handnotes / resist / save / note）");
+  else bad("0.5：glance.css 缺手记样式");
+  if (d05.damages[0].dice === "1d10")
+    ok("0.5：weaponDieSteps[0]=2 + dieUp=1 → 1d10（1d4→1d8→1d10）");
+  else bad("0.5：sample 0.5 的伤害骰 = " + d05.damages[0].dice + "（应为 1d10）");
+  const cS = clone(c05); delete cS.combatMods.damages[0].dieUp;
+  const cD = clone(c05); cD.weaponDieSteps = {};
+  if (G.deriveGlance(cS).damages[0].dice === "1d8" && G.deriveGlance(cD).damages[0].dice === "1d6")
+    ok("0.5：weaponDieSteps 单独生效 → 1d8；dieUp 单独生效 → 1d6（互不吞掉）");
+  else bad("0.5：weaponDieSteps / dieUp 单独生效不对");
+  const two = {
+    name: "0.5 双手骰", level: 1,
+    abilities: { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 },
+    baseItems: { 0: "w:巨木棒 Greatclub" },
+    combatMods: { attacks: [{ label: "巨木棒", ability: "str", enhanceSlot: 0, profSlot: 0 }], damages: [{ ability: "str", enhanceSlot: 0 }] },
+    customBonuses: {}, weaponDieSteps: { 0: 1 }
+  };
+  if (G.deriveGlance(two).damages[0].dice === "1d10")
+    ok("0.5：0.5 双手骰阶（巨木棒 2d4 + weaponDieSteps=1 → 1d10）");
+  else bad("0.5：0.5 双手骰阶不对：" + G.deriveGlance(two).damages[0].dice);
+  const hyId = "混职督军（元帅） Hybrid Warlord (Marshal)";
+  const hy = {
+    name: "0.5 混职选择", level: 1,
+    abilities: { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 },
+    hybrid: true, classId: hyId, classId2: "混职游荡者（恶棍） Hybrid Rogue (Scoundrel)",
+    baseItems: {}, customBonuses: {}, defenseMods: {}
+  };
+  const defsOf = (c) => { const d = G.deriveGlance(c); const o = {}; d.defenses.forEach((x) => { o[x.key] = x.value; }); return o; };
+  hy.hybridDefenseChoices = { [hyId]: "will" };
+  const hW = defsOf(hy);
+  hy.hybridDefenseChoices = { [hyId]: "fort" };
+  const hFt = defsOf(hy);
+  delete hy.hybridDefenseChoices;
+  const hN = defsOf(hy);
+  if (hW.will === hFt.will + 1 && hW.fort === hFt.fort - 1 && hN.fort === hFt.fort && hN.will === hFt.will)
+    ok("0.5：hybridDefenseChoices 消费显式选择（will：意志+1/强韧-1）；未选按 0.5 缺省第一项 fort");
+  else bad("0.5：hybridDefenseChoices 消费不对：" + JSON.stringify({ hW, hFt, hN }));
+  const w05 = CC05.packCard(c05);
+  const b05 = CC05.unpackCard(w05);
+  const keep = ["resistances", "saveBonuses", "glanceNotes", "weaponDieSteps", "hybridDefenseChoices",
+    "extraSlotEnhance", "subraceId", "raceChoices", "raceElementalSoul"];
+  if (keep.every((k) => eqj(b05[k], c05[k])) && b05.combatMods.damages[0].dieUp === 1 &&
+    eqj(G.deriveGlance(b05), d05) && G.renderGlanceHTML(b05, { mode: "compact" }) === G.renderGlanceHTML(c05, { mode: "compact" }))
+    ok("0.5：pack/unpack 往返后新字段、dieUp、derive 与 HTML 全部一致");
+  else bad("0.5：pack/unpack 往返后字段或数值变了");
+  /* 真实 0.5 夹具（本地）：用 0.5 源码口径锁 17 项数值 */
+  if (!fs.existsSync(real05Path)) {
+    ok("0.5：真实夹具 fitz-0.5.0-export.json 不在本地 → 跳过数值锁定（sample-0.5-card.json 兜底）");
+  } else {
+    const rj = JSON.parse(fs.readFileSync(real05Path, "utf8"));
+    const rc = rj.pages.character;
+    const rd = G.deriveGlance(rc);
+    const rdefs = Object.fromEntries(rd.defenses.map((x) => [x.key, x.value]));
+    const checks = [
+      ["hpMax", rd.hpMax, 34], ["hpCur", rd.hpCur, 34], ["bloodied", rd.bloodied, 17],
+      ["surgeValue", rd.surgeValue, 8], ["surgesMax", rd.surgesMax, 7],
+      ["initiative", rd.initiative, 5], ["speed", rd.speed, 6],
+      ["passivePerception", rd.passivePerception, 16], ["passiveInsight", rd.passiveInsight, 11],
+      ["ac", rdefs.ac, 21], ["fort", rdefs.fort, 18], ["ref", rdefs.ref, 20], ["will", rdefs.will, 15],
+      ["attack", (rd.attacks[0] || {}).total, 10], ["damage.dice", (rd.damages[0] || {}).dice, "1d8"],
+      ["damage.total", (rd.damages[0] || {}).total, 5]
+    ];
+    const rbads = checks.filter((x) => x[1] !== x[2]);
+    if (!rbads.length) ok("0.5 费兹 Fitz：HP/先攻/速度/被动/四防/攻击/伤害与 0.5 口径一致（16 项，强韧 18 / 反射 20）");
+    else bad("0.5 费兹数值不一致：" + JSON.stringify(rbads));
+    const rhtml = G.renderGlanceHTML(rc, { mode: "compact", editable: { hp: true, track: true, rest: true }, live: { hp: { cur: rd.hpCur, max: rd.hpMax, temp: 0, surges: rd.surgesMax }, state: null } });
+    if (rhtml.indexOf("34") >= 0 && rhtml.indexOf("1d8") >= 0 && rhtml.indexOf("+10") >= 0 && rhtml.indexOf("21") >= 0)
+      ok("0.5 费兹速览：紧凑 HTML 渲染正常（HP / 攻击 / 四防都在）");
+    else bad("0.5 费兹速览渲染异常");
+    if (Array.isArray(rc.resistances) && rc.resistances.length === 0 && Array.isArray(rd.resistances) &&
+      G.renderGlanceHTML(rc, { mode: "full" }).indexOf("gl4-handnotes") < 0)
+      ok("0.5 费兹：真实卡手记为空 → 不渲染占位");
+    else bad("0.5 费兹：空手记处理异常");
+    if (eqj(CC05.unpackCard(CC05.packCard(rc)).hybridDefenseChoices, rc.hybridDefenseChoices) &&
+      CC05.unpackCard(CC05.packCard(rc)).hybridDefenseChoices[hyId] === "fort")
+      ok("0.5 费兹：hybridDefenseChoices 经 pack/unpack 往返保留（督军→fort）");
+    else bad("0.5 费兹：hybridDefenseChoices 往返丢了");
   }
 }
 

@@ -583,3 +583,24 @@ body.info-body input {
 .gl4-compact .gl4-surgepips { width: 100%; }
 .gl4-compact .gl4-surge-line { width: 100%; }
 .gl4-compact .gl4-hp-pad { width: 100%; }
+
+/* v3.0.0（4E NEXT 0.5）：速览「抗力 / 豁免 / 备注」手记。有内容才渲染，空行/空块不占位。 */
+.gl4-handnotes { display: flex; flex-direction: column; gap: 6px; }
+.gl4-handrow { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.gl4-handlabel {
+  flex: 0 0 auto; font-size: 11px; color: var(--gl4-muted);
+  padding: 1px 6px; border-radius: 5px; border: 1px solid var(--gl4-line); background: var(--gl4-surface2);
+}
+.gl4-handchips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.gl4-handchip {
+  display: inline-block; font-size: 12px; line-height: 1.45; color: var(--gl4-text);
+  background: var(--gl4-surface2); border: 1px solid var(--gl4-line); border-radius: 999px; padding: 1px 8px;
+  max-width: 100%; overflow-wrap: anywhere;
+}
+.gl4-handchip.resist { color: var(--gl4-orange); border-color: rgba(227, 179, 65, .45); }
+.gl4-handchip.save { color: var(--gl4-blue); border-color: rgba(88, 166, 255, .42); }
+.gl4-handchip.note { color: var(--gl4-muted); border-radius: 6px; }
+.gl4-compact .gl4-card.gl4-handnotes { padding: 6px 8px; gap: 4px; }
+.gl4-compact .gl4-handrow { gap: 4px; }
+.gl4-compact .gl4-handlabel { font-size: 10px; padding: 0 4px; }
+.gl4-compact .gl4-handchip { font-size: 11px; padding: 0 6px; }

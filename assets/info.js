@@ -17,10 +17,10 @@ import OBR from "../vendor/obr-sdk.js";
 import { CH_INFO_ACK, CH_INFO_READY, CH_INFO_TARGET, CH_INFO_DRAG, CH_INFO_SIZE, ID_INFO, ID_PANEL, INFO_DRAG_THROTTLE_MS, URL_PANEL, KEY_BIND, getCards, findCard, esc, onReady, notify, syncDefTempToTokens } from "./common.js";
 /* v1.7.13：带版本查询串 —— 旧缓存的 glance.js / track.js 正是「chip 点不动」的另一种可能，
  * 更新后必须让浏览器重新取这两个文件（info.html 的入口也带了 ?v=）。 */
-import { renderGlanceHTML, deriveGlance, magicItemDailyUses, loadCardIndex } from "./glance.js?v=2.5.8";
+import { renderGlanceHTML, deriveGlance, magicItemDailyUses, loadCardIndex } from "./glance.js?v=3.0.0";
 /* v1.7.10：✕ 统一走「OBR.popover.close(正确 id) + OBR.modal.close + 后台 {op:"close-win"}」双保险。 */
 import { closeSelf, safeInit } from "./window.js";
-import { KEY_HP, applyAction, hpView, loadState, mayEditItem, readItem, scopeText, syncTokenStats } from "./track.js?v=2.5.8";
+import { KEY_HP, applyAction, hpView, loadState, mayEditItem, readItem, scopeText, syncTokenStats } from "./track.js?v=3.0.0";
 
 const params = new URLSearchParams(location.search);
 /* v2.5.8：点 token 自动弹 = compact（简化）；右键「速览」/工具栏 = full（完整旧界面）。 */
@@ -33,16 +33,27 @@ let infoSession = params.get("session") || "";
 let infoTargetVersion = 0;
 
 const bodyEl = document.getElementById("body");
-/* v2.5.8：脚本报错 / 长时间没渲染时，别把「加载中…」留在窗口里。 */
+/* v2.5.8：脚本报错 / 长时间没渲染时，别把「加载中…」留在窗口里。
+ * v3.0 B5：失败提示里带一个可点击的「重试」按钮（location.reload()），不再让用户只能关窗重开。 */
 function loadingFail(msg) {
-  try { if (bodyEl) bodyEl.innerHTML = '<div class="pop-empty">' + esc(msg) + "</div>"; } catch (e) { /* 忽略 */ }
+  try {
+    if (!bodyEl) return;
+    bodyEl.innerHTML = '<div class="pop-empty pop-fail"><div>' + esc(msg) + "</div>" +
+      '<button type="button" class="btn small" id="info-load-retry">重试</button></div>';
+    var retry = bodyEl.querySelector ? bodyEl.querySelector("#info-load-retry") : null;
+    if (retry && retry.addEventListener) {
+      retry.addEventListener("click", function () {
+        try { location.reload(); } catch (e) { /* 忽略 */ }
+      });
+    }
+  } catch (e) { /* 忽略 */ }
 }
 try {
   window.addEventListener("error", function (e) { loadingFail("加载失败：" + ((e && e.message) || "脚本错误")); });
 } catch (eW) { /* 忽略 */ }
 setTimeout(function () {
   try {
-    if (bodyEl && /加载中/.test(bodyEl.textContent || "")) loadingFail("加载较慢（网络问题）：请稍等；仍空白就关闭重开");
+    if (bodyEl && /加载中/.test(bodyEl.textContent || "")) loadingFail("加载较慢（网络问题）：请稍等，或点「重试」刷新页面");
   } catch (eT) { /* 忽略 */ }
 }, 12000);
 const titleEl = document.getElementById("title-text");

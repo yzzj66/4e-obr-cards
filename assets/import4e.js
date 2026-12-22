@@ -18,13 +18,22 @@
 //   旧版只认 pages.character / {character} / 裸 Character，这里继续兼容（format = "raw"）。
 //
 // 统一输出：
-//   { imports: [{ char, exportedAt, id?, name? }], format: "single"|"backup"|"raw", homebrew? }
+//   { imports: [{ char, exportedAt, id?, name? }], format: "single"|"backup"|"raw", homebrew?,
+//     schema: { label, version, fields, mode, kind } }   ← v3.0.0：导出结构识别（0.5 新字段探测）
 //   · char 原样保留（未知字段如 paragonGrantedPowerIds 不报错、不丢字段）；
 //   · id / name 只有全量备份里的 SavedCard 才有，mergeImports 用它给新卡定 id；
 //   · homebrew 只有全量备份且带资源包时才有。
+//   · schema 只做诊断（label / version / fields），并同步 console.log("[4enext] 导入识别: …")；
+//     坏卡 / 未知字段不抛错，不影响 imports 的解析结果。
 // 非法输入抛 Error，message 是中文（面板直接展示）。
 
 export const APP_ID = "4enext";
+
+/** v3.0.0：4E NEXT 0.5 的 Character 新增/改名过的字段（探测导出结构用，不参与解析）。 */
+export const SCHEMA_NEW_FIELDS = [
+  "resistances", "saveBonuses", "glanceNotes", "weaponDieSteps",
+  "hybridDefenseChoices", "extraSlotEnhance", "subraceId", "raceChoices", "raceElementalSoul"
+];
 
 /** 全量备份 data 里的角色卡数组键（与 4E NEXT lib/storage.ts 的 CARDS_KEY 一致）。 */
 export const DATA_CARDS_KEY = "4enext.cards.v1";
@@ -43,6 +52,69 @@ export function looksLikeCharacter(v) {
     isObj(v.abilities) ||
     isObj(v.powerSlots)
   );
+}
+
+/**
+ * v3.0.0：导出结构识别（只读探测，坏卡 / 未知字段都不抛错）。
+ * 依据：顶层 version（全量备份）与 mode（单角色导出），以及 character 里 0.5 新有的
+ * resistances / saveBonuses（0.5 迁移后恒为数组，旧版没有）。返回
+ *   { label, version, fields } —— fields 是这次实际见到的已知新字段（含顶层 mode / version）。
+ */
+export function detectImportSchema(data, chars) {
+  const fields = [];
+  let version = "";
+  let mode = "";
+  let kind = "";
+  try {
+    if (Array.isArray(data)) kind = "raw";
+    else if (isObj(data)) {
+      if (data.kind === "backup") kind = "backup";
+      else if (isObj(data.pages) && "character" in data.pages) kind = "single";
+      if (typeof data.version === "string" && data.version.trim()) {
+        version = data.version.trim().replace(/^v/i, "");
+        fields.push("version");
+      }
+      if (typeof data.mode === "string" && data.mode) {
+        mode = data.mode;
+        fields.push("mode");
+      }
+    }
+    for (const ch of Array.isArray(chars) ? chars : []) {
+      if (!isObj(ch)) continue;
+      for (const f of SCHEMA_NEW_FIELDS) {
+        try {
+          if (Object.prototype.hasOwnProperty.call(ch, f) && fields.indexOf(f) < 0) fields.push(f);
+        } catch (e) { /* 坏卡：单个字段读不出来就跳过 */ }
+      }
+    }
+    const has05 = (Array.isArray(chars) ? chars : []).some(function (ch) {
+      try {
+        return isObj(ch) && (Object.prototype.hasOwnProperty.call(ch, "resistances") || Object.prototype.hasOwnProperty.call(ch, "saveBonuses"));
+      } catch (e) { return false; }
+    });
+    if (!version && has05) version = "0.5";
+    const label = version
+      ? "4E NEXT " + version + (kind === "backup" ? " 全量备份" : kind === "single" ? " 导出存档" : " 导出")
+      : "4E NEXT " + (kind === "backup" ? "全量备份" : kind === "single" ? "导出存档" : "导出") + "（旧版/未标版本）";
+    return { label: label, version: version, fields: fields, mode: mode, kind: kind || "raw" };
+  } catch (e) {
+    return { label: "4E NEXT 导出（结构识别失败）", version: "", fields: [], mode: "", kind: "raw" };
+  }
+}
+
+/** 给解析结果挂上 schema 并打一行诊断日志（日志失败不影响导入）。 */
+function finishWithSchema(data, result) {
+  try {
+    result.schema = detectImportSchema(data, result.imports.map(function (x) { return x.char; }));
+  } catch (e) {
+    result.schema = { label: "4E NEXT 导出（结构识别失败）", version: "", fields: [], mode: "", kind: "raw" };
+  }
+  try {
+    const s = result.schema;
+    console.log("[4enext] 导入识别: " + s.label + (s.version ? " v" + s.version : "") +
+      (s.fields && s.fields.length ? " [" + s.fields.join(", ") + "]" : ""));
+  } catch (e) { /* ignore */ }
+  return result;
 }
 
 /**
@@ -170,20 +242,20 @@ export function parse4eFile(text) {
   }
   if (data == null) throw new Error("文件里没有内容（JSON 是 null）");
 
-  if (Array.isArray(data)) return parseRawList(data);
+  if (Array.isArray(data)) return finishWithSchema(data, parseRawList(data));
   if (!isObj(data)) throw new Error("不是 4E NEXT 的角色文件（JSON 顶层既不是对象也不是数组）");
 
-  if (data.app === APP_ID && data.kind === "backup") return parseBackupFile(data);
-  if (isObj(data.pages) && "character" in data.pages) return parseSingleFile(data);
+  if (data.app === APP_ID && data.kind === "backup") return finishWithSchema(data, parseBackupFile(data));
+  if (isObj(data.pages) && "character" in data.pages) return finishWithSchema(data, parseSingleFile(data));
   /* kind 缺失但结构像备份（手改 / 老版本）：data 里直接有 cards 键 */
   if (data.app === APP_ID && isObj(data.data) && (DATA_CARDS_KEY in data.data || DATA_HOMEBREW_KEY in data.data)) {
-    return parseBackupFile(data);
+    return finishWithSchema(data, parseBackupFile(data));
   }
   if (data.app === APP_ID) {
     throw new Error("这是 4E NEXT 的文件，但没找到角色数据（需要「导出存档」的 pages.character 或「导出全部数据」的 data）");
   }
 
   const ch = pickCharacter(data);
-  if (ch) return { imports: [{ char: ch, exportedAt: typeof data.exportedAt === "string" ? data.exportedAt : "" }], format: "raw" };
+  if (ch) return finishWithSchema(data, { imports: [{ char: ch, exportedAt: typeof data.exportedAt === "string" ? data.exportedAt : "" }], format: "raw" });
   throw new Error("没找到角色数据（需要 4E NEXT 的「导出存档」或「导出全部数据」文件）");
 }

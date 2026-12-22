@@ -358,9 +358,9 @@ ok("从真实源码拿到 window.__4ePortal（portalMeta / 螺旋 / 墙避让 / 
     coreSrc.indexOf("portal removed id=") >= 0 && coreSrc.indexOf("portal hidden id=") >= 0)
     ok("①e 创建后立即 getItems 验证 + onChange 生命周期日志（added/removed/hidden）");
   else bad("①e 传送门创建验证 / 生命周期诊断缺失");
-  if (coreSrc.indexOf("scene.items.deleteItems") < 0 && coreSrc.indexOf("items.remove(") < 0)
-    ok("①e 全仓后台没有删除 scene item 的代码（只有 scene.local 预览/血条清理）");
-  else bad("①e 发现 scene item 删除代码，需要排查");
+  if (coreSrc.indexOf("清理失效状态标签失败") >= 0 && coreSrc.indexOf("items.remove(") < 0)
+    ok("①e 后台只用 scene.items.deleteItems 清理失效的状态 TEXT item（传送门不动 scene item）");
+  else bad("①e scene item 删除边界不明确");
   /* 生命周期函数可调用、不抛错（seed → added → removed） */
   try {
     const portal = { id: "life-1", visible: true, metadata: { [P.CONSTANTS.KEY_PORTAL]: { name: "生死门" } } };

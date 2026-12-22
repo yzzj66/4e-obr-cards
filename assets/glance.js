@@ -136,12 +136,101 @@ function upgradeDamageDie(dice, steps) {
   const next = Math.max(0, Math.min(DAMAGE_DIE_LADDER.length - 1, idx + up));
   return DAMAGE_DIE_LADDER[next];
 }
+
+/* v3.0.0：4E NEXT 0.5 的官方骰阶（web/src/lib/damageDice.ts）分单手 / 双手两套：
+ *   · weaponDieSteps[slot] 先按这套阶梯走（"双手|双头" 走双手阶梯；1d4/1d6 这类不在双手阶梯里的骰退回单手阶梯）；
+ *   · 再由 4E 大修补丁的 dieUp（VqDieUp）继续走 —— 它也是按 category 选同一组 0.5 骰阶（末端含 2d12）。
+ * 没有 weaponDieSteps 的单手武器仍走上面的旧 upgradeDamageDie，老导出逐字节不变。 */
+const WEAPON_DIE_ONE = ["1d4", "1d6", "1d8", "1d10", "1d12", "2d6", "2d8", "2d10"];
+const WEAPON_DIE_TWO = ["1d8", "2d4", "1d10", "1d12", "2d6", "2d8", "2d10"];
+const DIE_UP_ONE = ["1d4", "1d6", "1d8", "1d10", "1d12", "2d6", "2d8", "2d10", "2d12"];
+const DIE_UP_TWO = ["1d8", "2d4", "1d10", "1d12", "2d6", "2d8", "2d10", "2d12"];
+function isTwoHandedWeapon(category) {
+  return /双手|双头/.test(String(category || ""));
+}
+/** 0.5 shiftDamageDie：按武器类别选阶梯升/降 weaponDieSteps 级；不在阶梯里原样返回。 */
+function shiftWeaponDie(dice, steps, category) {
+  const raw = String(dice == null ? "" : dice).trim();
+  const low = raw.toLowerCase();
+  const up = Math.round(n0(steps));
+  if (!low || !up) return raw;
+  let ladder = null;
+  if (isTwoHandedWeapon(category) && WEAPON_DIE_TWO.indexOf(low) >= 0) ladder = WEAPON_DIE_TWO;
+  else if (WEAPON_DIE_ONE.indexOf(low) >= 0) ladder = WEAPON_DIE_ONE;
+  else if (WEAPON_DIE_TWO.indexOf(low) >= 0) ladder = WEAPON_DIE_TWO;
+  if (!ladder) return raw;
+  const idx = ladder.indexOf(low);
+  return ladder[Math.max(0, Math.min(ladder.length - 1, idx + up))];
+}
+/** 4E 大修 X3 的 VqDieUp（0.5 版本）：按 category 的 0.5 骰阶 + 任意 NdM 的逐级提升。 */
+function upgradeDamageDie05(dice, steps, category) {
+  const raw = String(dice == null ? "" : dice).trim();
+  if (!raw) return raw;
+  const up = Math.round(n0(steps));
+  if (!up) return raw;
+  const low = raw.toLowerCase();
+  const two = isTwoHandedWeapon(category) || low === "2d4";
+  let ladder = two ? DIE_UP_TWO : DIE_UP_ONE;
+  let idx = ladder.indexOf(low);
+  if (idx < 0 && two) {
+    ladder = DIE_UP_ONE;
+    idx = ladder.indexOf(low);
+  }
+  if (idx >= 0) return ladder[Math.max(0, Math.min(ladder.length - 1, idx + up))];
+  const m = /^(\d+)d(\d+)$/.exec(low);
+  if (!m) return raw;
+  let count = parseInt(m[1], 10);
+  let faces = parseInt(m[2], 10);
+  let left = Math.max(0, up);
+  while (left-- > 0) {
+    if (faces < 12) faces = faces <= 4 ? 6 : faces <= 6 ? 8 : faces <= 8 ? 10 : 12;
+    else { count *= 2; faces = 6; }
+  }
+  return count + "d" + faces;
+}
 const sum = (list) => (Array.isArray(list) ? list.reduce((s, x) => s + n0(x && x.value), 0) : 0);
 const signed = (v) => (v >= 0 ? "+" + v : String(v));
 const mod = (score) => Math.floor((n0(score) - 10) / 2);
 const splitPipe = (s) => (s ? String(s).split("|").filter(Boolean) : []);
 const itemLevels = (s) => String(s || "").split(/\s+/).map((x) => parseInt(x, 10)).filter((n) => !isNaN(n) && n >= 1 && n <= 30);
 const enhForLevel = (lv) => (lv <= 5 ? 1 : lv <= 10 ? 2 : lv <= 15 ? 3 : lv <= 20 ? 4 : lv <= 25 ? 5 : 6);
+
+/* v3.0.0（4E NEXT 0.5）：抗力 / 豁免是纯手记（不参与任何数值推导），只按 0.5 的口径清理条目；
+ * 速览备注与 0.5 normGlanceNotes 同口径：有 glanceNotes 键就只认它，删空后旧 glanceNote 不复活。 */
+function intIn(v, lo, hi) {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(lo, Math.min(hi, Math.trunc(n)));
+}
+function normResistances(raw) {
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const type = typeof x.type === "string" ? x.type.trim().slice(0, 12) : "";
+    if (!type) continue;
+    out.push({ type: type, value: intIn(x.value, 0, 999) });
+  }
+  return out;
+}
+function normSaveBonuses(raw) {
+  const out = [];
+  if (!Array.isArray(raw)) return out;
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const label = typeof x.label === "string" ? x.label.trim().slice(0, 12) : "";
+    if (!label) continue;
+    out.push({ label: label, value: intIn(x.value, -99, 99) });
+  }
+  return out;
+}
+function glanceNotesOf(char) {
+  if (Array.isArray(char.glanceNotes)) {
+    return char.glanceNotes.filter(function (x) { return typeof x === "string" && x.trim() !== ""; });
+  }
+  const legacy = typeof char.glanceNote === "string" ? char.glanceNote.trim() : "";
+  return legacy ? [legacy] : [];
+}
 
 /** 条目 id 是「中文 English」双语串：取中文部分显示，悬浮显示原文。 */
 export function zhName(id) {
@@ -186,26 +275,43 @@ function findShield(rules, char) {
   return null;
 }
 
+/** v3.0.0：把职业行第 11 列的选择型防御（0.5："1:fort|will"）落到角色选择上。
+ * 口径同 0.5 character.ts 的 applyClassDefense：显式选到合法项就取它，否则缺省取选项第一项。 */
+function classDefenseChoice(stats, row, classId, choices) {
+  if (!row || row.length < 11) return stats;
+  const m = /^(\d+):([a-z|]+)$/.exec(String(row[10] || ""));
+  if (!m) return stats;
+  const options = m[2].split("|");
+  const saved = choices && choices[classId];
+  const pick = saved && options.indexOf(saved) >= 0 ? saved : options[0];
+  if (pick) stats[pick] = n0(stats[pick]) + parseInt(m[1], 10);
+  return stats;
+}
+
 function classStats(rules, char) {
-  const a = classRow(rules, char.classId);
-  const b = char.hybrid ? classRow(rules, char.classId2) : null;
+  const choices = char.hybridDefenseChoices || {};
   const z = [0, 0, 0, 0, 0, 0, 0, "", "", ""];
-  const x = a || z;
-  if (!b) {
-    return {
-      baseHp: n0(x[0]), hpPerLevel: n0(x[1]), surges: n0(x[2]),
-      fort: n0(x[3]), ref: n0(x[4]), will: n0(x[5]),
-      versatile: !!x[6], trained: splitPipe(x[7]), prof: splitPipe(x[8])
-    };
-  }
+  const a = classRow(rules, char.classId) || z;
+  const b = char.hybrid ? classRow(rules, char.classId2) : null;
+  const one = classDefenseChoice({
+    baseHp: n0(a[0]), hpPerLevel: n0(a[1]), surges: n0(a[2]),
+    fort: n0(a[3]), ref: n0(a[4]), will: n0(a[5]),
+    versatile: !!a[6], trained: splitPipe(a[7]), prof: splitPipe(a[8])
+  }, a, char.classId, choices);
+  if (!b) return one;
+  const two = classDefenseChoice({
+    baseHp: n0(b[0]), hpPerLevel: n0(b[1]), surges: n0(b[2]),
+    fort: n0(b[3]), ref: n0(b[4]), will: n0(b[5]),
+    versatile: !!b[6], trained: splitPipe(b[7]), prof: splitPipe(b[8])
+  }, b, char.classId2, choices);
   return {
-    baseHp: Math.floor(n0(x[0]) + n0(b[0])),
-    hpPerLevel: Math.floor(n0(x[1]) + n0(b[1])),
-    surges: Math.floor(n0(x[2]) + n0(b[2])),
-    fort: n0(x[3]) + n0(b[3]), ref: n0(x[4]) + n0(b[4]), will: n0(x[5]) + n0(b[5]),
-    versatile: !!(x[6] || b[6]),
-    trained: splitPipe(x[7]).concat(splitPipe(b[7])),
-    prof: splitPipe(x[8]).concat(splitPipe(b[8]))
+    baseHp: Math.floor(one.baseHp + two.baseHp),
+    hpPerLevel: Math.floor(one.hpPerLevel + two.hpPerLevel),
+    surges: Math.floor(one.surges + two.surges),
+    fort: one.fort + two.fort, ref: one.ref + two.ref, will: one.will + two.will,
+    versatile: !!(one.versatile || two.versatile),
+    trained: one.trained.concat(two.trained),
+    prof: one.prof.concat(two.prof)
   };
 }
 
@@ -499,10 +605,18 @@ export function deriveGlance(char, rules, live) {
     const slot = Math.max(0, n0(r.enhanceSlot));
     const w = baseItem(rules, (char.baseItems || {})[slot]);
     const atk = (cm.attacks || [])[i];
+    let dice = "";
+    if (w && w.kind === "weapon") {
+      /* v3.0.0：0.5 的 weaponDieSteps[slot] 先按 0.5 官方阶梯走，再叠旧 dieUp。
+       * 没有 weaponDieSteps 的单手武器保留旧 upgradeDamageDie 路径（老导出逐字节不变）。 */
+      const steps = n0((char.weaponDieSteps || {})[slot]);
+      if (!steps && !isTwoHandedWeapon(w.ref.c)) dice = upgradeDamageDie(w.ref.d, n0(r.dieUp));
+      else dice = upgradeDamageDie05(shiftWeaponDie(w.ref.d, steps, w.ref.c), n0(r.dieUp), w.ref.c);
+    }
     return {
       label: String((atk && atk.label) || "").trim(),
       ability: r.ability || "str",
-      dice: w && w.kind === "weapon" ? upgradeDamageDie(w.ref.d, n0(r.dieUp)) : "",
+      dice: dice,
       total: mods[r.ability || "str"] + n0(r.feat) + enhanceOf(rules, char, slot) + sum(customDmg[i])
     };
   });
@@ -583,6 +697,10 @@ export function deriveGlance(char, rules, live) {
     powerUsed: powerUsed, featUsed: featUsed, equipmentUsed: equipmentUsed,
     itemDailyUsed: itemDailyUsed,
     known: { cls: !!classRow(rules, char.classId), race: !!race, armor: !!armor, shield: !!shield },
+    /* v3.0.0（4E NEXT 0.5）：速览页新增的三组手记：抗力 / 豁免 / 备注（空列表保持空，渲染层不占位） */
+    resistances: normResistances(char.resistances),
+    saveBonuses: normSaveBonuses(char.saveBonuses),
+    glanceNotes: glanceNotesOf(char),
     actionPoints: actionPoints, milestones: milestones, powerPoints: n0(char.powerPoints),
     languages: (char.languages || []).join("、"),
     size: race ? race[2] : char.size || "",
@@ -758,6 +876,37 @@ function renderPowerGroup(d, powerUsed, ed) {
     '<div class="gl4-chips">' + body + "</div></div>";
 }
 
+/* v3.0.0（4E NEXT 0.5）：速览的「抗力 / 豁免 / 备注」手记。
+ * 三个行各自判空：哪行没内容就不出；全空时整个 section 都不渲染（不占位、不改变旧卡布局）。 */
+function renderHandNotes(d) {
+  const res = d.resistances || [];
+  const saves = d.saveBonuses || [];
+  const notes = d.glanceNotes || [];
+  if (!res.length && !saves.length && !notes.length) return "";
+  let html = '<section class="gl4-card gl4-handnotes">';
+  if (res.length) {
+    html += '<div class="gl4-handrow gl4-resist-row"><span class="gl4-handlabel">抗力</span><span class="gl4-handchips">' +
+      res.map(function (x) {
+        return '<span class="gl4-handchip resist" title="' + esc(x.type + " 抗力 " + x.value) + '">' +
+          esc(x.type) + " " + esc(x.value) + "</span>";
+      }).join("") + "</span></div>";
+  }
+  if (saves.length) {
+    html += '<div class="gl4-handrow gl4-save-row"><span class="gl4-handlabel">豁免</span><span class="gl4-handchips">' +
+      saves.map(function (x) {
+        return '<span class="gl4-handchip save" title="' + esc(x.label + "豁免 " + signed(x.value)) + '">' +
+          esc(x.label) + " " + esc(signed(x.value)) + "</span>";
+      }).join("") + "</span></div>";
+  }
+  if (notes.length) {
+    html += '<div class="gl4-handrow gl4-note-row"><span class="gl4-handlabel">备注</span><span class="gl4-handchips">' +
+      notes.map(function (x) {
+        return '<span class="gl4-handchip note">' + esc(x) + "</span>";
+      }).join("") + "</span></div>";
+  }
+  return html + "</section>";
+}
+
 export function renderGlanceHTML(char, opts) {
   opts = opts || {};
   const live = opts.live || null;
@@ -916,6 +1065,8 @@ export function renderGlanceHTML(char, opts) {
       '</div>'
     : "";
 
+  const handnotes = renderHandNotes(d);
+
   /* v2.5.8：底部「数值由插件离线推导…」整段删掉（用户早就要求去掉，完整模式也不要）。 */
   const note = "";
 
@@ -938,6 +1089,7 @@ export function renderGlanceHTML(char, opts) {
     (compact ? defGrid : '<div class="gl4-grid2">' + defGrid + abiGrid + "</div>") +
     skills +
     attacks +
+    handnotes +
     powers +
     equips +
     rest +

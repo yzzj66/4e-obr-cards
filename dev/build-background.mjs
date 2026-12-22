@@ -1,9 +1,11 @@
-// 组装 assets/background.bundle.js：vendor/obr-sdk.js（去掉 export）+ assets/background.core.js
+// 组装 assets/background.bundle.js：vendor/obr-sdk.js（去掉 export）+ assets/background/*.js
 // ---------------------------------------------------------------------------------
 // 为什么要有这个脚本：
 //   参考实现 character-cards 的后台是 vite 打包出的「单个普通 module」。我们不想引入
 //   npm / 构建流程，但也不想在手写文件里内联 200KB 的 SDK —— 于是用这个开发期脚本
 //   拼一次，把结果（assets/background.bundle.js）提交进仓库。
+//   v3.0：后台源码拆成 assets/background/ 下的固定顺序分段；本脚本同时生成
+//   assets/background.core.js（兼容旧测试/静态断言，也方便搜索整份源码）。改逻辑请改分段，不要改生成物。
 //   跑插件 / 部署网站上**不需要**它，产物是纯静态文件。
 //
 // 用法：node dev/build-background.mjs
@@ -14,6 +16,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SDK = path.join(ROOT, "vendor", "obr-sdk.js");
 const CORE = path.join(ROOT, "assets", "background.core.js");
+const BG_DIR = path.join(ROOT, "assets", "background");
 const OUT = path.join(ROOT, "assets", "background.bundle.js");
 
 function die(msg) {
@@ -55,9 +58,22 @@ const sdkBody = sdk.slice(0, exportIdx).replace(/\s+$/, "");
 const declRe = new RegExp("(?:var|let|const)\\s+" + defaultName.replace(/\$/g, "\\$") + "\\s*=");
 if (!declRe.test(sdkBody)) die("SDK 里找不到默认导出的声明变量 " + defaultName);
 
-// ---- 2. 插件逻辑：必须是经典脚本 ----
-let core = fs.readFileSync(CORE, "utf8");
-if (/^\s*(import|export)\s/m.test(core)) die("assets/background.core.js 里不能写 import / export");
+// ---- 2. 插件逻辑：按固定文件名顺序拼接分段，必须是经典脚本 ----
+let segmentNames = [];
+try {
+  segmentNames = fs.readdirSync(BG_DIR).filter((n) => n.endsWith(".js")).sort();
+} catch (eDir) {
+  die("读不到 assets/background/ 分段目录：" + eDir.message);
+}
+if (!segmentNames.length) die("assets/background/ 里没有分段脚本");
+let core = segmentNames.map((n) => {
+  const body = fs.readFileSync(path.join(BG_DIR, n), "utf8");
+  if (/^\s*(import|export)\s/m.test(body)) die("assets/background/" + n + " 里不能写 import / export");
+  return body.trim();
+}).join("\n\n") + "\n";
+/* 兼容旧断言 / 搜索：background.core.js 是由分段生成的整份经典脚本源码（不直接被浏览器加载）。 */
+const aggregate = "/* 4eNEXT to owlbear · background.core.js 自动生成（请改 assets/background/*.js 后运行 node dev/build-background.mjs） */\n" + core;
+fs.writeFileSync(CORE, aggregate, "utf8");
 
 // ---- 3. 拼装 ----
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
@@ -70,7 +86,7 @@ const header = [
   " *   1) vendor/obr-sdk.js —— @owlbear-rodeo/sdk 3.1.0（esm.sh 打包），去掉末尾的 export{}",
   " *   2) assets/background.core.js —— 右键菜单 / 工具栏 / 浮动按钮 / token 血条 / 自诊断",
   " *",
-  " * 不要手改本文件。改逻辑请改 assets/background.core.js，然后：",
+  " * 不要手改本文件。改逻辑请改 assets/background/*.js，然后：",
   " *     node dev/build-background.mjs",
   " * 生成时间：" + new Date().toISOString(),
   " * --------------------------------------------------------------------------- */",
@@ -95,7 +111,7 @@ const header = [
   "  return;",
   "}",
   "",
-  "/* ==================== 2/2  插件逻辑（assets/background.core.js） ==================== */",
+  "/* ==================== 2/2  插件逻辑（assets/background/*.js，按文件名顺序） ==================== */",
   core.trim(),
   "",
   "})();",
@@ -105,5 +121,7 @@ const header = [
 fs.writeFileSync(OUT, header, "utf8");
 console.log("已生成 " + path.relative(ROOT, OUT));
 console.log("  SDK 默认导出变量：" + defaultName);
+console.log("  分段：" + segmentNames.join(" → "));
+console.log("  同步生成 " + path.relative(ROOT, CORE));
 console.log("  文件大小：" + (Buffer.byteLength(header) / 1024).toFixed(1) + " KB");
 console.log("  行数：" + header.split("\n").length);

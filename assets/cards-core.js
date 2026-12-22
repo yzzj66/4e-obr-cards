@@ -84,6 +84,71 @@ function backList(arr) {
   return out;
 }
 
+/* v3.0.0（4E NEXT 0.5）新增的可选字段。全部用短键、空值不存（房间数据按字节算钱）；
+ * 数组/对象原样带标签（抗力类型、豁免对象、速览备注都是玩家写的内容，不能像自定义加值那样只留数字）。 */
+const clampInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(Number.isFinite(Number(v)) ? Number(v) : 0)));
+
+/** 抗力 [{type,value}] → [[type,value]…]；口径同 0.5 normResistances（无类型丢弃、值 ≥ 0）。 */
+function resistList(v) {
+  const out = [];
+  for (const x of list(v)) {
+    if (!x || typeof x !== "object") continue;
+    const type = str(x.type).trim().slice(0, 12);
+    if (!type) continue;
+    out.push([type, clampInt(x.value, 0, 999)]);
+  }
+  return out;
+}
+
+/** 豁免 [{label,value}] → [[label,value]…]；口径同 0.5 normSaveBonuses（可为负）。 */
+function saveList(v) {
+  const out = [];
+  for (const x of list(v)) {
+    if (!x || typeof x !== "object") continue;
+    const label = str(x.label).trim().slice(0, 12);
+    if (!label) continue;
+    out.push([label, clampInt(x.value, -99, 99)]);
+  }
+  return out;
+}
+
+function resistBack(v) {
+  const out = [];
+  for (const x of list(v)) if (Array.isArray(x) && str(x[0]).trim()) out.push({ type: str(x[0]).trim(), value: n0(x[1]) });
+  return out;
+}
+
+function saveBack(v) {
+  const out = [];
+  for (const x of list(v)) if (Array.isArray(x) && str(x[0]).trim()) out.push({ label: str(x[0]).trim(), value: n0(x[1]) });
+  return out;
+}
+
+/** 0.5 备注：有 glanceNotes 键就只认它（删空后旧 glanceNote 不会复活）；没有才回落旧的单字符串。 */
+function glanceNotesOf(char) {
+  if (Array.isArray(char.glanceNotes)) {
+    return char.glanceNotes.filter(function (x) { return typeof x === "string" && x.trim() !== ""; });
+  }
+  const legacy = typeof char.glanceNote === "string" ? char.glanceNote.trim() : "";
+  return legacy ? [legacy] : [];
+}
+
+/** 数值映射 {slot:step} → 只留有限数字；跳过 0（= 不变）。 */
+function numMap(v) {
+  const out = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const k of Object.keys(v)) if (isNum(v[k]) && v[k]) out[k] = v[k];
+  return out;
+}
+
+/** 字符串映射（职业/种族选择）→ 只留非空字符串。 */
+function textMap(v) {
+  const out = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const k of Object.keys(v)) if (typeof v[k] === "string" && v[k] !== "") out[k] = v[k];
+  return out;
+}
+
 /**
  * 完整 Character → 精简（打包）对象。幂等：已经是打包格式就原样返回。
  *
@@ -121,6 +186,10 @@ export function packCard(char) {
   if (char.classId2) out.c2 = str(char.classId2);
   if (char.hybrid) out.hy = 1;
   if (char.raceAbility2Choice) out.r2 = str(char.raceAbility2Choice);
+  if (char.subraceId) out.sr = str(char.subraceId);
+  if (char.raceElementalSoul) out.re = str(char.raceElementalSoul);
+  const rc = textMap(char.raceChoices);
+  if (Object.keys(rc).length) out.rc = rc;
 
   const bi = clean(char.baseItems);
   if (Object.keys(bi).length) out.bi = bi;
@@ -157,6 +226,10 @@ export function packCard(char) {
   if (Object.keys(cbSkill).length) cb.k = cbSkill;
   if (Object.keys(cb).length) out.cb = cb;
 
+  /* v3.0.0：0.5 混职职业「选择型防御加值」的选择（职业 id → fort/ref/will） */
+  const hd = clean(char.hybridDefenseChoices || {});
+  if (Object.keys(hd).length) out.hd = hd;
+
   const sm = {};
   const smIn = char.skillMods || {};
   for (const k of Object.keys(smIn)) {
@@ -177,7 +250,10 @@ export function packCard(char) {
   });
   const dmg = list(cm.damages).map(function (r) {
     r = r || {};
-    return [r.ability || "str", n0(r.feat), n0(r.enhanceSlot)];
+    /* v3.0.0：第 4 项 dieUp 只在非 0 时写（0.5 的 3 项旧数组读回来仍是 dieUp 0，兼容）。 */
+    const row = [r.ability || "str", n0(r.feat), n0(r.enhanceSlot)];
+    if (n0(r.dieUp)) row.push(n0(r.dieUp));
+    return row;
   });
   if (atk.length || dmg.length) out.cm = { a: atk, d: dmg };
 
@@ -221,6 +297,13 @@ export function packCard(char) {
   const eeOut = {};
   for (const k of Object.keys(ee)) if (ee[k] !== 1) eeOut[k] = ee[k];
   if (Object.keys(eeOut).length) out.ee = eeOut;
+  /* v3.0.0（0.5）：补充槽位档位（键 "wondrous:0"…，1 档是缺省）与伤害骰等级（键 = 装备槽位） */
+  const xeIn = char.extraSlotEnhance && typeof char.extraSlotEnhance === "object" ? char.extraSlotEnhance : {};
+  const xe = {};
+  for (const k of Object.keys(xeIn)) if (n0(xeIn[k]) && n0(xeIn[k]) !== 1) xe[k] = n0(xeIn[k]);
+  if (Object.keys(xe).length) out.xe = xe;
+  const wd = numMap(char.weaponDieSteps);
+  if (Object.keys(wd).length) out.wd = wd;
   for (const pair of [["ws", "wondrousSlots"], ["os", "otherSlots"], ["cs", "consumableSlots"], ["ms", "companionSlots"]]) {
     const v = list(char[pair[1]]).filter(function (x) { return !!x; });
     if (v.length) out[pair[0]] = v;
@@ -252,6 +335,13 @@ export function packCard(char) {
   const sp = char.speedMods || {};
   const spRow = [n0(sp.power), n0(sp.feat), n0(sp.item)];
   if (spRow[0] || spRow[1] || spRow[2]) out.sp = spRow;
+  /* v3.0.0（0.5）：速览「抗力 / 豁免」与玩家备注（空列表/空串不存） */
+  const rs = resistList(char.resistances);
+  if (rs.length) out.rs = rs;
+  const sav = saveList(char.saveBonuses);
+  if (sav.length) out.sav = sav;
+  const gn = glanceNotesOf(char);
+  if (gn.length) out.gn = gn;
   return out;
 }
 
@@ -300,7 +390,10 @@ export function unpackCard(wire) {
   });
   const damages = list(cm.d).map(function (r) {
     r = list(r);
-    return { ability: r[0] || "str", feat: n0(r[1]), enhanceSlot: n0(r[2]) };
+    const row = { ability: r[0] || "str", feat: n0(r[1]), enhanceSlot: n0(r[2]) };
+    /* 旧打包数据只有 3 项（没有 dieUp）—— 保持原形状；有第 4 项才补回来。 */
+    if (r.length > 3 && isNum(r[3])) row.dieUp = r[3];
+    return row;
   });
   const powerSlots = {};
   for (const k of ["atWill", "encounter", "daily", "utility", "special"]) {
@@ -315,9 +408,13 @@ export function unpackCard(wire) {
     classId2: str(wire.c2),
     hybrid: !!wire.hy,
     raceAbility2Choice: str(wire.r2),
+    subraceId: str(wire.sr),
+    raceElementalSoul: str(wire.re),
+    raceChoices: textMap(wire.rc),
     baseItems: Object.assign({}, wire.bi || {}),
     defenseMods: defenseMods,
     customBonuses: cb,
+    hybridDefenseChoices: textMap(wire.hd),
     skillMods: skillMods,
     combatMods: { attacks: attacks, damages: damages },
     hpBonus: n0(wire.hb),
@@ -332,6 +429,8 @@ export function unpackCard(wire) {
     featChoices: Object.assign({}, wire.fc || {}),
     equipmentSlots: list(wire.es).map(function (x) { return x || null; }),
     equipmentEnhance: Object.assign({}, wire.ee || {}),
+    extraSlotEnhance: numMap(wire.xe),
+    weaponDieSteps: numMap(wire.wd),
     wondrousSlots: list(wire.ws).slice(),
     otherSlots: list(wire.os).slice(),
     consumableSlots: list(wire.cs).slice(),
@@ -340,6 +439,9 @@ export function unpackCard(wire) {
     powerUsed: Object.assign({}, wire.pu || {}),
     featUsed: Object.assign({}, wire.fu || {}),
     equipmentUsed: Object.assign({}, wire.eu || {}),
+    resistances: resistBack(wire.rs),
+    saveBonuses: saveBack(wire.sav),
+    glanceNotes: list(wire.gn).filter(function (x) { return typeof x === "string" && x.trim() !== ""; }).slice(),
     glance: { itemDailyUsed: n0(wire.on) },
     actionPoints: wire.ap == null ? 1 : n0(wire.ap),
     milestones: n0(wire.ml),

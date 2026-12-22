@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>绑定角色卡</title>
-<link rel="stylesheet" href="assets/ui.css?v=2.5.8">
+<link rel="stylesheet" href="assets/ui.css?v=3.0.0">
 </head>
 <body>
 <div class="bind-wrap">
@@ -12,6 +12,7 @@
     <div class="bind-title">4eNEXT to owlbear · 绑定</div>
     <div class="bind-sub" id="sub">读取中…</div>
   </div>
+  <div class="bind-msg" id="bind-msg" role="status" aria-live="polite" hidden></div>
   <input class="bind-search" id="q" placeholder="搜索名字 / 种族 / 职业" autocomplete="off">
   <div class="bind-list" id="list"></div>
   <div style="display:flex;gap:8px;align-items:center">
@@ -20,6 +21,6 @@
   </div>
   <div class="muted" style="font-size:11px">绑定只写在这枚 token 的元数据上，不改变 token 本身。</div>
 </div>
-<script type="module" src="assets/bind.js?v=2.5.8"></script>
+<script type="module" src="assets/bind.js?v=3.0.0"></script>
 </body>
 </html>

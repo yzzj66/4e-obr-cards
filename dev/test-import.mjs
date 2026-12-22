@@ -75,7 +75,7 @@ const backupPath = firstExisting([
 if (exportPath) ok("单角色样例：" + exportPath);
 else bad("找不到单角色样例（refs/samples、dev/fixtures、samples 都没有）");
 if (backupPath) ok("全量备份样例：" + backupPath);
-else bad("找不到全量备份样例（refs/samples 与 dev/fixtures 都没有）");
+else ok("全量备份样例不在本机（refs/samples 与 dev/fixtures 都没有；CI 仓库不含真实夹具）→ 跳过备份相关断言");
 
 /* ---------------------------------------------------------------------------
  * 2) 单角色「导出存档」
@@ -420,7 +420,7 @@ if (exportPath && backupPath) {
 {
   const fx1 = path.join(FIX, "4enext-lv30-ranger.json");
   const fx2 = path.join(FIX, "4enext-backup.json");
-  if (!fs.existsSync(fx1) || !fs.existsSync(fx2)) bad("缺少 dev/fixtures 测试夹具（4enext-lv30-ranger.json / 4enext-backup.json）");
+  if (!fs.existsSync(fx1) || !fs.existsSync(fx2)) ok("dev/fixtures 仓库夹具不在（CI 仓库排除真实夹具）→ 跳过夹具解析断言");
   else {
     const a = I.parse4eFile(fs.readFileSync(fx1, "utf8"));
     const b = I.parse4eFile(fs.readFileSync(fx2, "utf8"));
@@ -492,16 +492,22 @@ if (exportPath && backupPath) {
 /* ---- v2.5.8：种族/职业固定防御加值（脱敏 fixture 回归） ---- */
 {
   const fixDir = path.join(ROOT, "dev", "fixtures");
-  const barb = JSON.parse(fs.readFileSync(path.join(fixDir, "character-barbarian-lv3.json"), "utf8"));
-  const warlord = JSON.parse(fs.readFileSync(path.join(fixDir, "character-warlord-lv3.json"), "utf8"));
-  const def = (ch) => { const d = G.deriveGlance(ch); const o = {}; d.defenses.forEach(x => o[x.key] = x.value); return o; };
-  const b = def(barb), w = def(warlord);
-  if (b.ac === 16 && b.fort === 19 && b.ref === 13 && b.will === 12)
-    ok("v2.5.8：不死人 fixture AC16 / 强韧19 / 反射13 / 意志12（穆尔人不吃人类 +1）");
-  else bad("v2.5.8：不死人回归失败：" + JSON.stringify(b));
-  if (w.ac === 21 && w.fort === 18 && w.ref === 22 && w.will === 15)
-    ok("v2.5.8：费兹 fixture AC21 / 强韧18 / 反射22 / 意志15（人类三防 +1，选择型职业防御默认不加）");
-  else bad("v2.5.8：费兹回归失败：" + JSON.stringify(w));
+  const barbPath = path.join(fixDir, "character-barbarian-lv3.json");
+  const warlordPath = path.join(fixDir, "character-warlord-lv3.json");
+  if (!fs.existsSync(barbPath) || !fs.existsSync(warlordPath)) {
+    ok("v2.5.8：脱敏 fixture 不在（CI 仓库不含真实夹具）→ 跳过种族/职业防御加值断言");
+  } else {
+    const barb = JSON.parse(fs.readFileSync(barbPath, "utf8"));
+    const warlord = JSON.parse(fs.readFileSync(warlordPath, "utf8"));
+    const def = (ch) => { const d = G.deriveGlance(ch); const o = {}; d.defenses.forEach(x => o[x.key] = x.value); return o; };
+    const b = def(barb), w = def(warlord);
+    if (b.ac === 16 && b.fort === 19 && b.ref === 13 && b.will === 12)
+      ok("v2.5.8：不死人 fixture AC16 / 强韧19 / 反射13 / 意志12（穆尔人不吃人类 +1）");
+    else bad("v2.5.8：不死人回归失败：" + JSON.stringify(b));
+    if (w.ac === 21 && w.fort === 19 && w.ref === 22 && w.will === 15)
+      ok("v2.5.8：费兹 fixture AC21 / 强韧19 / 反射22 / 意志15（0.5 规则：选择型职业防御缺省取第一项，混职督军默认强韧 +1）");
+    else bad("v2.5.8：费兹回归失败：" + JSON.stringify(w));
+  }
   const rulesText = fs.readFileSync(path.join(ROOT, "data", "rules.js"), "utf8");
   if (/"人类 Human":\[[^\]]*?,1,1,1,/.test(rulesText) &&
     /"混职游荡者（恶棍） Hybrid Rogue \(Scoundrel\)":\[[^\]]*?,0,1,0,/.test(rulesText) &&
@@ -518,6 +524,153 @@ if (exportPath && backupPath) {
   } catch (e) {
     if (/8 MB|太大/.test(String(e && e.message))) ok("v2.5.8：导入文本 >8MB 抛中文错误");
     else bad("v2.5.8：大小错误文案不对：" + (e && e.message));
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 10) v3.0.0（4E NEXT 0.5）：结构识别 / 新字段 / 骰阶 / 打包含归
+ *     真实夹具（fitz-0.5.0-export.json）只在本地有就跑；仓库里的
+ *     samples/sample-0.5-card.json 永远兜底（CI 也能跑）。
+ * ------------------------------------------------------------------------- */
+{
+  const eqj = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  const sample05Path = path.join(ROOT, "samples", "sample-0.5-card.json");
+  const real05Path = path.join(FIX, "fitz-0.5.0-export.json");
+  const s05File = JSON.parse(fs.readFileSync(sample05Path, "utf8"));
+  const c05File = s05File.pages.character;
+  let p05 = null;
+  let c05 = null;
+  try {
+    p05 = I.parse4eFile(fs.readFileSync(sample05Path, "utf8"));
+    c05 = p05.imports[0].char;
+  } catch (e) { bad("0.5：sample-0.5-card.json 解析失败：" + (e && e.message)); }
+  if (p05) {
+    if (p05.format === "single" && p05.imports.length === 1) ok("0.5：sample-0.5-card.json 导入成功（单角色导出）");
+    else bad("0.5：样例导出 format / imports 不对");
+    const sc = p05.schema || {};
+    if (/0\.5/.test(String(sc.label)) && String(sc.version).indexOf("0.5") >= 0 &&
+      Array.isArray(sc.fields) && sc.fields.indexOf("mode") >= 0 &&
+      sc.fields.indexOf("resistances") >= 0 && sc.fields.indexOf("saveBonuses") >= 0)
+      ok("0.5：导出结构识别 schema = " + sc.label + " / v" + sc.version + " / fields=" + sc.fields.length + " 项");
+    else bad("0.5：schema 识别不对：" + JSON.stringify(sc));
+    const keep = ["resistances", "saveBonuses", "glanceNotes", "weaponDieSteps", "hybridDefenseChoices",
+      "extraSlotEnhance", "subraceId", "raceChoices", "raceElementalSoul"];
+    const missing = keep.filter((k) => !(k in c05) || !eqj(c05[k], c05File[k]));
+    if (!missing.length && c05.combatMods.damages[0].dieUp === 1)
+      ok("0.5：导入后新字段原样保留（抗力 / 豁免 / 备注 / 骰阶 / 混职选择 / 亚种 / 种族选择 + dieUp）");
+    else bad("0.5：导入后新字段丢失或被改：" + JSON.stringify(missing));
+    const d05 = G.deriveGlance(c05);
+    if (eqj(d05.resistances, c05.resistances) && eqj(d05.saveBonuses, c05.saveBonuses) && eqj(d05.glanceNotes, c05.glanceNotes))
+      ok("0.5：deriveGlance 返回 resistances / saveBonuses / glanceNotes");
+    else bad("0.5：deriveGlance 没带出三组新字段");
+    const htmlC = G.renderGlanceHTML(c05, { mode: "compact" });
+    const htmlF = G.renderGlanceHTML(c05, { mode: "full" });
+    const shown = ["gl4-handnotes", "火焰 5", "毒素 +5", "恐惧 -2", "备注一"];
+    if (shown.every((x) => htmlC.indexOf(x) >= 0 && htmlF.indexOf(x) >= 0))
+      ok("0.5：compact + full 都渲染抗力 / 豁免 / 备注（含正负号与中文）");
+    else bad("0.5：compact / full 缺少抗力·豁免·备注区块");
+    const cEmpty = clone(c05);
+    cEmpty.resistances = [];
+    cEmpty.saveBonuses = [];
+    cEmpty.glanceNotes = [];
+    const hEmptyC = G.renderGlanceHTML(cEmpty, { mode: "compact" });
+    const hEmptyF = G.renderGlanceHTML(cEmpty, { mode: "full" });
+    if (hEmptyC.indexOf("gl4-handnotes") < 0 && hEmptyF.indexOf("gl4-handnotes") < 0 &&
+      hEmptyC.indexOf("gl4-handchip") < 0 && hEmptyF.indexOf("gl4-handchip") < 0)
+      ok("0.5：抗力 / 豁免 / 备注为空时整块不渲染（不占位）");
+    else bad("0.5：空数组仍然渲染了 handnotes 区块");
+    const cNo = clone(cEmpty);
+    delete cNo.resistances; delete cNo.saveBonuses; delete cNo.glanceNotes;
+    if (G.renderGlanceHTML(cNo, { mode: "compact" }) === hEmptyC)
+      ok("0.5：缺字段与空数组的速览 HTML 完全一致（旧卡逐字节不变）");
+    else bad("0.5：缺字段与空数组的渲染不一致");
+    const dSteps = G.deriveGlance(c05).damages[0].dice;
+    const cOnlySteps = clone(c05);
+    delete cOnlySteps.combatMods.damages[0].dieUp;
+    const cOnlyDieUp = clone(c05);
+    cOnlyDieUp.weaponDieSteps = {};
+    const dStepsOnly = G.deriveGlance(cOnlySteps).damages[0].dice;
+    const dDieUpOnly = G.deriveGlance(cOnlyDieUp).damages[0].dice;
+    if (dSteps === "1d10" && dStepsOnly === "1d8" && dDieUpOnly === "1d6")
+      ok("0.5：weaponDieSteps[0]=2 生效（1d4→1d8），再叠 dieUp=1 → 1d10；仅 dieUp=1 → 1d6");
+    else bad("0.5：weaponDieSteps / dieUp 骰阶不对：" + JSON.stringify({ dSteps, dStepsOnly, dDieUpOnly }));
+    const two = {
+      name: "0.5 双手骰", level: 1,
+      abilities: { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 },
+      baseItems: { 0: "w:巨木棒 Greatclub" },
+      combatMods: { attacks: [{ label: "巨木棒", ability: "str", enhanceSlot: 0, profSlot: 0 }], damages: [{ ability: "str", enhanceSlot: 0 }] },
+      customBonuses: {}, weaponDieSteps: { 0: 1 }
+    };
+    const dTwo = G.deriveGlance(two).damages[0].dice;
+    if (dTwo === "1d10")
+      ok("0.5：双手武器走 0.5 双手骰阶（巨木棒 2d4 → 1d10，weaponDieSteps=1）");
+    else bad("0.5：双手骰阶不对（应为 1d10）：" + dTwo);
+    const hyId = "混职督军（元帅） Hybrid Warlord (Marshal)";
+    const hy = {
+      name: "0.5 混职选择", level: 1,
+      abilities: { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 },
+      hybrid: true, classId: hyId, classId2: "混职游荡者（恶棍） Hybrid Rogue (Scoundrel)",
+      baseItems: {}, customBonuses: {}, defenseMods: {}
+    };
+    const defsOf = (c) => { const d = G.deriveGlance(c); const o = {}; d.defenses.forEach((x) => { o[x.key] = x.value; }); return o; };
+    hy.hybridDefenseChoices = { [hyId]: "will" };
+    const hw = defsOf(hy);
+    hy.hybridDefenseChoices = { [hyId]: "fort" };
+    const hf = defsOf(hy);
+    delete hy.hybridDefenseChoices;
+    const hn = defsOf(hy);
+    if (hw.will === hf.will + 1 && hw.fort === hf.fort - 1 && hn.fort === hf.fort && hn.will === hf.will)
+      ok("0.5：hybridDefenseChoices 显式选择生效（选意志：意志+1 / 强韧-1；未选按 0.5 缺省第一项强韧）");
+    else bad("0.5：hybridDefenseChoices 消费不对：" + JSON.stringify({ hw, hf, hn }));
+    const ccTmp = path.join(tmp, "cards-core.mjs");
+    fs.copyFileSync(path.join(ROOT, "assets", "cards-core.js"), ccTmp);
+    const CC5 = await import(pathToFileURL(ccTmp).href);
+    const w05 = CC5.packCard(c05);
+    const b05 = CC5.unpackCard(w05);
+    const same05 = keep.every((k) => eqj(b05[k], c05[k])) &&
+      b05.combatMods.damages[0].dieUp === 1 && eqj(CC5.packCard(b05), w05);
+    if (same05) ok("0.5：pack/unpack 往返保留全部新字段与 dieUp，重新 pack 结果一致");
+    else bad("0.5：pack/unpack 往返丢字段或 dieUp");
+    const legacy = clone(c05);
+    delete legacy.glanceNotes;
+    legacy.glanceNote = "旧版备注";
+    if (eqj(G.deriveGlance(legacy).glanceNotes, ["旧版备注"]) &&
+      eqj(CC5.unpackCard(CC5.packCard(legacy)).glanceNotes, ["旧版备注"]))
+      ok("0.5：旧 glanceNote 字符串仍回落成 glanceNotes（derive / 打包都兼容）");
+    else bad("0.5：旧 glanceNote 兼容失败");
+  }
+  /* 旧 0.4.4 导出：结构识别不能误标成 0.5 */
+  const oldFz = path.join(FIX, "fitz-0.4.4-export.json");
+  if (fs.existsSync(oldFz)) {
+    try {
+      const rOld = I.parse4eFile(fs.readFileSync(oldFz, "utf8"));
+      if (rOld.schema && String(rOld.schema.version || "").indexOf("0.5") < 0 && !/0\.5/.test(String(rOld.schema.label)))
+        ok("0.5：0.4.4 旧导出结构识别不误标为 0.5（" + rOld.schema.label + "）");
+      else bad("0.5：0.4.4 导出被误判成 0.5：" + JSON.stringify(rOld.schema));
+    } catch (e) { bad("0.5：0.4.4 旧导出解析失败：" + (e && e.message)); }
+  }
+  /* 真实 0.5 夹具（本地才有，CI 跳过） */
+  if (!fs.existsSync(real05Path)) {
+    ok("0.5：真实夹具 fitz-0.5.0-export.json 不在本地 → 跳过（用 sample-0.5-card.json 兜底）");
+  } else {
+    try {
+      const r05 = I.parse4eFile(fs.readFileSync(real05Path, "utf8"));
+      const rc = r05.imports[0].char;
+      if (r05.format === "single" && r05.imports.length === 1 && rc.name === "费兹 Fitz" && rc.level === 3)
+        ok("0.5：真实 0.5 导出（费兹 Fitz Lv3）导入成功");
+      else bad("0.5：真实 0.5 导出导入信息不对");
+      if (r05.schema && /0\.5/.test(String(r05.schema.label)) && r05.schema.version === "0.5" &&
+        Array.isArray(rc.resistances) && Array.isArray(rc.saveBonuses))
+        ok("0.5：真实 0.5 导出结构识别为 0.5（resistances / saveBonuses 数组在）");
+      else bad("0.5：真实 0.5 导出 schema 不对：" + JSON.stringify(r05.schema));
+      const rd = G.deriveGlance(rc);
+      if (Array.isArray(rd.resistances) && Array.isArray(rd.saveBonuses) && Array.isArray(rd.glanceNotes) &&
+        rd.resistances.length === 0 && rd.saveBonuses.length === 0 && rd.glanceNotes.length === 0 &&
+        G.renderGlanceHTML(rc, { mode: "compact" }).indexOf("gl4-handnotes") < 0)
+        ok("0.5：真实 0.5 卡的三组手记为空 → 不渲染占位");
+      else bad("0.5：真实 0.5 卡空手记处理不对");
+    } catch (e) { bad("0.5：真实 0.5 夹具解析 / 推导失败：" + (e && e.message ? e.message : e)); }
   }
 }
 

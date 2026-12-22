@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>4eNEXT to owlbear · 设置 / 关于</title>
-<link rel="stylesheet" href="assets/ui.css?v=2.5.8">
+<link rel="stylesheet" href="assets/ui.css?v=3.0.0">
+<link rel="stylesheet" href="assets/marks.css?v=3.0.0">
 </head>
 <body class="win-page">
 <!-- v1.3.2：设置 / 关于窗口（独立 popover，入口 = 左侧工具栏「设置」）。
@@ -33,6 +34,7 @@
       <button class="set-tab" type="button" data-pane="guide" aria-controls="pane-guide"><span class="ico" aria-hidden="true">▸</span>使用说明</button>
       <button class="set-tab" type="button" data-pane="dice" aria-controls="pane-dice"><span class="ico" aria-hidden="true">⚄</span>骰子</button>
       <button class="set-tab" type="button" data-pane="initiative" aria-controls="pane-initiative"><span class="ico" aria-hidden="true">⚔</span>先攻</button>
+      <button class="set-tab" type="button" data-pane="marks" aria-controls="pane-marks"><span class="ico" aria-hidden="true">◈</span>状态挂载</button>
       <button class="set-tab" type="button" data-pane="data" aria-controls="pane-data"><span class="ico" aria-hidden="true">▤</span>数据与权限</button>
       <button class="set-tab" type="button" data-pane="reset" aria-controls="pane-reset"><span class="ico" aria-hidden="true">⌫</span>重置本机设置</button>
       <button class="set-tab" type="button" data-pane="thanks" aria-controls="pane-thanks"><span class="ico" aria-hidden="true">♥</span>致谢</button>
@@ -166,6 +168,23 @@
         </div>
       </section>
 
+      <!-- ---------------- 3.0：状态挂载 ---------------- -->
+      <section class="set-pane" id="pane-marks">
+        <h3>状态挂载</h3>
+        <p class="set-lead">在 token 旁边显示自定义文字标签（目盲、晕眩、被标记……），类似 Marked!，已集成在插件里，不需要另装扩展。</p>
+        <div class="set-sec">
+          <h4>怎么用</h4>
+          <ul class="set-list">
+            <li>在地图上<b>右键图片 token</b> →「<b>状态</b>」→ 点标签挂上，再点一次摘掉；多选的 token 会一起挂 / 摘。</li>
+            <li>标签按方向（上 / 下 / 左 / 右）在 token 四侧堆叠，跟随 token 移动；改变配置后保存即重排。</li>
+            <li><b>玩家</b>只能给自己创建的 token 挂状态；<b>城主</b>可以配置标签并操作任意 token。</li>
+            <li>配置支持 JSON 导出 / 导入；默认提供 12 个中文 4E 状态，3 个分组（状态 / 增益 / 减益）。</li>
+          </ul>
+          <p class="set-muted"><button class="btn" id="set-open-marks" type="button" data-bg-soft>打开状态配置</button></p>
+          <p class="set-hint">配置保存在房间数据（兜底到本场景），单个标签没有数值计数；状态只影响显示，不自动改先攻 / 速览数值。</p>
+        </div>
+      </section>
+
       <!-- ---------------- 数据与权限 ---------------- -->
       <section class="set-pane" id="pane-data">
         <h3>数据与权限</h3>
@@ -211,6 +230,30 @@
           <p class="set-hint">两个清理按钮都要点<b>两次</b>才真的清（第一次只是「预备」，5 秒内不点第二次就自动取消）。
             只有城主能改房间数据；角色卡是<b>双写</b>：房间数据存精简名单副本（跨场景可见、用于绑定），
             当前场景的隐藏 item 存完整卡（面板写「角色卡：本场景」）；两边都写不进才兜底<b>本机</b>（「角色卡：本机」）。</p>
+        </div>
+        <div class="set-sec">
+          <h4>旧版残留（3.0）</h4>
+          <p class="set-muted">旧版留在房间数据里的骰子记录 / 先攻名单会继续占 16KB 预算。这里列出可清理的旧键；清理前会先备份到本机 localStorage。</p>
+          <div class="set-kv">
+            <span class="k">残留合计</span><span><b id="room-legacy-bytes">—</b></span>
+          </div>
+          <ul class="set-legacy-list" id="room-legacy"><li>正在检查…</li></ul>
+          <p class="set-muted">
+            <button class="btn danger" id="room-clean-legacy" type="button" data-bg-soft>清理旧版残留</button>
+          </p>
+          <p class="set-out" id="room-legacy-out"></p>
+          <p class="set-hint">只清旧 <code>rolls</code> 以及已迁移（combat.migratedAt 存在且旧名单不新于迁移时间）的旧 <code>initiative</code>；没迁移过的旧先攻名单不会删除。</p>
+        </div>
+        <div class="set-sec">
+          <h4>一键诊断导出（3.0）</h4>
+          <p class="set-muted">把插件版本、浏览器 UA、角色 / playerId / roomId、房间用量、卡数量、先攻条目、窗口状态和最近 200 条 <code>[4enext]</code> 日志打包。排查玩家端问题时不必翻控制台截图。</p>
+          <p class="set-v3-actions">
+            <button class="btn" id="diag-copy" type="button">复制诊断信息</button>
+            <button class="btn" id="diag-download" type="button">下载诊断 JSON</button>
+          </p>
+          <pre class="set-v3-out" id="diag-out" hidden></pre>
+          <p class="set-out" id="diag-status"></p>
+          <p class="set-hint">诊断只在本机生成并下载 / 写入剪贴板，不会自动上传。日志只在后台内存中保留最近 200 条。</p>
         </div>
         <div class="set-sec">
           <h4>Token 元数据（写在自己那枚 token 上）</h4>
@@ -303,6 +346,6 @@
     <span class="win-flash" id="win-flash"></span>
   </div>
 </div>
-<script type="module" src="assets/settings-page.js?v=2.5.8"></script>
+<script type="module" src="assets/settings-page.js?v=3.0.0"></script>
 </body>
 </html>

@@ -222,19 +222,21 @@ export function applyHpEdit(rawMeta, patch, now) {
 }
 
 /* ---------------------------------------------------------------------------
- * 2.5) v1.7.7：Boss 锁（hp.locked）→ 编辑窗只读
+ * 2.5) v3.0：hp.locked 只表示「对其他玩家隐藏精确数字」的**可见性锁**
  * ---------------------------------------------------------------------------
- * locked 的语义（v1.6.0 起，规格 §6.8「玩家可见性」）：**玩家端**看不到精确数字与四防，
- * 默认 true。所以这里按「锁是给玩家看的」来判：
- *   · **城主不受这条限制** —— locked 默认就是 true，如果连城主都锁死，那「点开编辑窗改血量」
- *     对绝大多数 token 都是灰的（真机截图里那枚 Boss 就是锁着的），等于这次要的功能没做；
- *   · **其他玩家**：hp.locked === true → 只读（藏保存 + 提示「已锁定」）；
- *     只看**显式** true（undefined = 从没锁过），保住 v1.7.2「创建者能改自己放上桌的 token」。
- * 只读只管「输入 + 保存」：✕ / 取消 / Esc 照旧能关窗（见 hp-edit-page.js 的 setEditable）。
+ * v1.7.7 的旧语义把 locked 当成「非城主编辑窗只读」；但 locked 默认就是 true，
+ * 导致 owner 也被自己的 token 锁住（不能改自己放上桌的 token 的 HP）。
+ * v3.0 起编辑权限只看 mayEditToken（GM / 创建者），locked 只用于可见性：
+ *   · GM 不受限；
+ *   · 创建者（isOwner === true）不受限 —— 即使 locked，也能看见并编辑自己的 token；
+ *   · 其他玩家：locked === true → 精确数字应被掩码（info.js 的掩码用同一口径）。
+ * 第三参 isOwner 省略时按「不是 owner」处理，兼容旧的二参调用
+ * （旧测试 dev/test-glance2.mjs、dev/test-background.mjs 仍按二参断言）。
  */
-export function hpEditReadOnly(meta, role) {
+export function hpEditReadOnly(meta, role, isOwner) {
   if (!meta || typeof meta !== "object") return false;
   if (role === "GM") return false;
+  if (isOwner === true) return false;
   return meta.locked === true;
 }
 
@@ -274,6 +276,16 @@ export async function writeHpEdit(deps, itemId, patch) {
   if (!mayEditToken(item, role, playerId)) {
     return { ok: false, message: "只有城主或这枚 token 的创建者能改血量与四防" };
   }
+  /* v3.0 C11：hp.hide 是 GM 对非 GM 的硬隐藏（locked 不再挡 owner）。页面会直接关窗，
+   * 这里再兜一层：玩家身份即使拿到了旧页面 / 直接调 writeHpEdit 也写不进隐藏血条。 */
+  function hiddenForPlayer(meta) {
+    if (role === "GM") return false;
+    const h = meta && typeof meta === "object" ? meta[HPE_KEY_HP] : null;
+    return !!(h && h.hide === true);
+  }
+  if (hiddenForPlayer(item.metadata)) {
+    return { ok: false, message: "这枚 token 的血条已隐藏，只有城主能修改" };
+  }
 
   let next = null;
   const stamp = typeof deps.now === "function" ? deps.now() : Date.now();
@@ -286,6 +298,7 @@ export async function writeHpEdit(deps, itemId, patch) {
         if (!mayEditToken(it, role, playerId)) {
           throw new Error("这枚 token 已经不能改了（创建者变了 / 权限变了）");
         }
+        if (hiddenForPlayer(it.metadata)) throw new Error("这枚 token 的血条已隐藏，只有城主能修改");
         if (!it.metadata || typeof it.metadata !== "object") it.metadata = {};
         next = applyHpEdit(it.metadata[HPE_KEY_HP], patch, stamp);
         it.metadata[HPE_KEY_HP] = next;

@@ -17,7 +17,7 @@ import { closeSelf, createWindow, feedback } from "./window.js";
 /* v2.5.8：血条窗里直接记先攻（照 Full Suite：一个数字写进先攻条）。 */
 import {
   addEntry, entryFromItem, readInitiative, setEntryBonus, writeInitiative
-} from "./initiative.js?v=2.5.8";
+} from "./initiative.js?v=3.0.0";
 import {
   HPE_DEF_KEYS, buildHpEditPatch, createHpEditLease, curText, defText, hpEditReadOnly, hpEditView,
   hpPatchEqualsView, maxText, mayEditToken, tempText, writeHpEdit
@@ -58,6 +58,7 @@ var els = {
   lock: document.getElementById("hpe-lock"),
   lockOn: document.getElementById("hpe-lock-on"),
   lockOff: document.getElementById("hpe-lock-off"),
+  cardRetry: document.getElementById("hpe-card-retry"),
   repaint: document.getElementById("hpe-repaint"),
   flash: document.getElementById("win-flash"),
   close: document.getElementById("close"),
@@ -78,6 +79,54 @@ var state = {
   pending: false,
   dirty: false
 };
+/* v3.0：每次 load 的代号 —— 异步补卡数据回来时，若已经换了 token（或又 load 过）就丢弃。 */
+var loadSeq = 0;
+/* 可见性锁（state.locked）时输入框不显示精确数字；记住各输入框原本的 placeholder 以便恢复。 */
+var placeholderDefaults = null;
+
+/** HTML 的 8 秒加载兜底：模块真正开始渲染（token 数据已画出）后清掉。 */
+function bootDone() {
+  try { if (typeof window.__hpEditBootDone === "function") window.__hpEditBootDone(); } catch (e) { /* 忽略 */ }
+}
+
+function rememberPlaceholders() {
+  if (placeholderDefaults) return;
+  placeholderDefaults = {};
+  var list = [els.cur, els.max, els.temp];
+  for (var i = 0; i < HPE_DEF_KEYS.length; i++) list.push(els["def_" + HPE_DEF_KEYS[i]]);
+  for (var k = 0; k < list.length; k++) if (list[k] && list[k].id) placeholderDefaults[list[k].id] = list[k].placeholder;
+}
+
+/** 非 owner + locked（可见性锁）→ 只读且不显示精确数字（用 ? 占位）；其它情况恢复正常 placeholder。 */
+function setMaskPlaceholders(on) {
+  rememberPlaceholders();
+  var list = [els.cur, els.max, els.temp];
+  for (var i = 0; i < HPE_DEF_KEYS.length; i++) list.push(els["def_" + HPE_DEF_KEYS[i]]);
+  for (var k = 0; k < list.length; k++) {
+    var el = list[k];
+    if (!el) continue;
+    el.placeholder = on ? "?" : (placeholderDefaults[el.id] != null ? placeholderDefaults[el.id] : "");
+  }
+}
+
+function fillMaskedForm(view) {
+  var v = view || {};
+  var list = [els.cur, els.max, els.temp];
+  for (var i = 0; i < HPE_DEF_KEYS.length; i++) list.push(els["def_" + HPE_DEF_KEYS[i]]);
+  for (var k = 0; k < list.length; k++) {
+    if (list[k]) list[k].value = "";
+  }
+  setMaskPlaceholders(true);
+  if (els.hide) els.hide.checked = !!v.hide;
+  paintRatio({ cur: 0, max: 1, temp: 0, defenses: null });
+  hlog("fillForm masked (visibility locked)");
+}
+
+/** 所有回填都走这里：可见性锁时只显示 ?，绝不把别人的精确数字填进输入框。 */
+function paintView(view) {
+  if (state.locked) fillMaskedForm(view);
+  else { setMaskPlaceholders(false); fillForm(view); }
+}
 
 /* 后台在线状态：只在标题栏挂一个小标记（窗口只有 344×106，放不下整条 bg-strip）。
  * 保存**不依赖**后台（页面自己写 token 元数据），离线只是「血条不会立刻重画」。 */
@@ -228,85 +277,202 @@ async function playerIdOf() {
   try { return await OBR.player.getId(); } catch (e) { return ""; }
 }
 
-/** 绑定角色卡的默认值：只取「算得出」的几项（上限 / 四防，v2.5.8 不再带回复力）。 */
-async function cardDefaults(item) {
+/* ---------------------------------------------------------------------------
+ * B5 / Bug2：角色卡默认值（上限 / 四防）异步补全
+ * ---------------------------------------------------------------------------
+ * v3.0 起首屏**只等 token 本身**：load() 先用 hpEditView(hpMetaOf(item), null) 把名字 / HP / 四防
+ * 画出来，再异步算角色卡默认值。卡数据最多等 CARD_DEFAULTS_TIMEOUT_MS（2.5s）——超时 / 失败
+ * 不卡死首屏，并露出「重试」按钮。成功结果按 itemId+cardId 缓存 30 秒；glance.js 的动态 import
+ * 只发一次（共享同一个 promise，失败才清空以便重试）。 */
+var CARD_DEFAULTS_TIMEOUT_MS = 2500;
+var CARD_DEFAULTS_CACHE_MS = 30000;
+var cardDefaultsCache = Object.create(null);
+var glanceModulePromise = null;
+
+function withTimeout(promise, ms) {
+  return new Promise(function (resolve) {
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      resolve({ timedOut: true, value: null });
+    }, ms);
+    Promise.resolve(promise).then(function (value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ timedOut: false, value: value });
+    }, function (error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ timedOut: false, value: null, error: error });
+    });
+  });
+}
+
+async function computeCardDefaults(item) {
   var cardId = item && item.metadata ? item.metadata[KEY_BIND] : null;
   if (typeof cardId !== "string" || !cardId) return null;
-  try {
-    var card = findCard(await getCards(), cardId);
-    if (!card) return null;
-    var glance = await import("./glance.js");
-    var d = glance.deriveGlance(card.char);
-    var defs = {};
-    var any = false;
-    var rows = d && Array.isArray(d.defenses) ? d.defenses : [];
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-      var key = row && row.key === "ref" ? "reflex" : (row && row.key);
-      if (HPE_DEF_KEYS.indexOf(key) < 0) continue;
-      if (typeof row.value !== "number" || !isFinite(row.value)) continue;
-      defs[key] = Math.round(row.value);
-      any = true;
-    }
-    return { max: d && d.maxHp > 0 ? d.maxHp : 0, defenses: any ? defs : null, name: card.name || "" };
-  } catch (e) {
-    return null;
+  var card = findCard(await getCards(), cardId);
+  if (!card) return null;
+  if (!glanceModulePromise) {
+    glanceModulePromise = import("./glance.js").catch(function (err) {
+      glanceModulePromise = null; /* 失败不永久缓存：重试时可以重新加载 */
+      throw err;
+    });
   }
+  var glance = await glanceModulePromise;
+  var d = glance.deriveGlance(card.char);
+  var defs = {};
+  var any = false;
+  var rows = d && Array.isArray(d.defenses) ? d.defenses : [];
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var key = row && row.key === "ref" ? "reflex" : (row && row.key);
+    if (HPE_DEF_KEYS.indexOf(key) < 0) continue;
+    if (typeof row.value !== "number" || !isFinite(row.value)) continue;
+    defs[key] = Math.round(row.value);
+    any = true;
+  }
+  return { max: d && d.maxHp > 0 ? d.maxHp : 0, defenses: any ? defs : null, name: card.name || "" };
+}
+
+/** 绑定角色卡的默认值：返回 { card, state: "ok"|"timeout"|"error"|"none" }，超时 / 失败绝不抛错。 */
+async function cardDefaults(item, opts) {
+  var cardId = item && item.metadata ? item.metadata[KEY_BIND] : null;
+  if (typeof cardId !== "string" || !cardId) return { card: null, state: "none" };
+  var key = String(item.id || "") + "|" + cardId;
+  var hit = cardDefaultsCache[key];
+  if (!(opts && opts.force) && hit && (Date.now() - hit.at) < CARD_DEFAULTS_CACHE_MS) {
+    return { card: hit.value, state: "ok" };
+  }
+  var raced = await withTimeout(computeCardDefaults(item), CARD_DEFAULTS_TIMEOUT_MS);
+  if (raced.timedOut) return { card: null, state: "timeout" };
+  if (raced.error) {
+    try { console.warn("[4enext] 读取角色卡默认值失败", raced.error); } catch (e) { /* 忽略 */ }
+    return { card: null, state: "error" };
+  }
+  var value = raced.value || null;
+  if (value) cardDefaultsCache[key] = { at: Date.now(), value: value };
+  return { card: value, state: "ok" };
+}
+
+function setCardRetry(show) {
+  if (els.cardRetry) els.cardRetry.hidden = !show;
+}
+
+/** 卡默认值回来后的补全：用户没动过（!dirty）才填 —— token 已有值仍优先（hpEditView 的规则）。 */
+async function applyCardDefaults(item, gen, force) {
+  var res = await cardDefaults(item, force ? { force: true } : null);
+  if (gen !== loadSeq || state.item !== item) return;
+  if (res.state === "timeout" || res.state === "error") {
+    if (state.editable) {
+      setCardRetry(true);
+      note(res.state === "timeout" ? "角色卡数据加载超时，可点「重试」" : "角色卡数据读取失败，可点「重试」", "warn");
+    }
+    return;
+  }
+  if (!res.card) {
+    setCardRetry(false);
+    if (state.editable && !state.locked && state.view && state.view.max === null) {
+      note("填生命上限（比如 20）就能画出第一根血条", "warn");
+    }
+    return;
+  }
+  if (state.dirty) {
+    hlog("load skip fillForm (dirty)");
+    return;
+  }
+  var merged = hpEditView(hpMetaOf(item), res.card);
+  state.view = merged;
+  paintView(merged);
+  setCardRetry(false);
+  if (els.name) {
+    var tokenName = (item.name || "").trim();
+    if (tokenName) els.name.textContent = tokenName;
+    else if (res.card.name) els.name.textContent = res.card.name;
+  }
+  paintTools();
+}
+
+async function retryCardDefaults() {
+  if (!state.item) return;
+  setCardRetry(false);
+  note("正在重新读取角色卡数据…", "warn");
+  await applyCardDefaults(state.item, loadSeq, true);
 }
 
 /* ---------------------------------------------------------------------------
  * 载入 / 保存 / 关闭
  * ------------------------------------------------------------------------- */
 async function load() {
+  var gen = ++loadSeq;
   if (!itemId) {
     note("这个窗口没有带 token 参数：请在 token 上右键「编辑血条」重新打开", "error");
     setEditable(false);
+    setCardRetry(false);
+    bootDone();
     return;
   }
   var item = await readToken();
+  if (gen !== loadSeq) return;
   if (!item) {
     state.item = null;
     note("这枚 token 已经不在了（可能被删掉 / 换了场景）", "error");
     if (els.name) els.name.textContent = "未命名";
     setEditable(false);
+    setCardRetry(false);
+    bootDone();
     return;
   }
   state.item = item;
   state.role = await roleOf();
   var pid = await playerIdOf();
-  var lockedForPlayer = hpEditReadOnly(hpMetaOf(item), state.role);
-  var viewForGuard = hpEditView(hpMetaOf(item), await cardDefaults(item));
-  if (state.role !== "GM" && (lockedForPlayer || viewForGuard.hide === true)) {
+  if (gen !== loadSeq) return;
+  var meta = hpMetaOf(item);
+  /* v3.0 C11：非 GM 只在 hp.hide === true 时自动关闭 / 拒绝；locked 不再关窗，owner 仍可编辑。 */
+  if (state.role !== "GM" && meta && meta.hide === true) {
     note("这枚 token 的血条已隐藏", "warn");
+    setEditable(false);
+    setCardRetry(false);
+    bootDone();
     setTimeout(function () { try { closeSelf(ID_HP_EDIT, "hpEdit"); } catch (e) { /* 忽略 */ } }, 350);
     return;
   }
-  state.locked = lockedForPlayer;
+  var isOwner = !!(pid && item.createdUserId && item.createdUserId === pid);
+  var lockedForPlayer = hpEditReadOnly(hpMetaOf(item), state.role);
+  if (isOwner) lockedForPlayer = false;
   var may = mayEditToken(item, state.role, pid);
   if (state.role === "GM") may = true; /* v2.5.8：GM 判定优先，绝不因 createdUserId 只读 */
-  state.editable = may && !lockedForPlayer;
+  state.editable = may;
+  /* 可见性锁：只对「非 GM / 非 owner / 非兼容可编辑」的查看者隐藏精确数字，不再限制 owner 编辑。 */
+  state.locked = lockedForPlayer && !state.editable;
+  state.dirty = false;
+
+  /* B5 / Bug2：**先画 token 本身**（名字 / HP / 四防），此时还不等角色卡。 */
+  var view = hpEditView(meta, null);
+  state.view = view;
+  if (els.name) els.name.textContent = (item.name || "").trim() || "未命名";
+  paintView(view);
+  setEditable(state.editable);
+  paintTools();
+  setCardRetry(false);
+  bootDone();
+
   try {
     console.log("[4enext][hpEdit] role=" + state.role + " pid=" + pid +
       " item.createdUserId=" + (item.createdUserId == null ? "(缺失)" : item.createdUserId) +
-      " editable=" + state.editable + " locked=" + lockedForPlayer);
+      " editable=" + state.editable + " locked=" + state.locked);
   } catch (e2) { /* 忽略 */ }
-
-  var card = await cardDefaults(item);
-  var view = hpEditView(hpMetaOf(item), card);
-  state.view = view;
-  if (els.name) els.name.textContent = (item.name || "").trim() || "未命名";
-  if (state.dirty) {
-    hlog("load skip fillForm (dirty)");
-  } else {
-    fillForm(view);
-  }
-  setEditable(state.editable);
-  paintTools();
   /* v2.5.8：固定底部提示已删；这些状态用标题栏 flash 短暂提示一次。 */
-  if (state.locked) note("已锁定：这枚 token 的血量对玩家隐藏（城主解锁后才能改）", "warn");
-  else if (!state.editable) note("只读：只有城主或这枚 token 的创建者能改生命 / 临时生命 / 四防", "warn");
-  else if (view.max === null) note("填生命上限（比如 20）就能画出第一根血条", "warn");
+  if (!state.editable) {
+    if (state.locked) note("已锁定：这枚 token 的血量对玩家隐藏（你当前只读）", "warn");
+    else note("只读：只有城主或这枚 token 的创建者能改生命 / 临时生命 / 四防", "warn");
+  }
   refreshNote();
+  /* 角色卡推导异步补全首屏：不 await，超时 / 失败不卡死（见 applyCardDefaults）。 */
+  void applyCardDefaults(item, gen, false);
   void loadInitValue();
 }
 
@@ -487,6 +653,13 @@ async function commit(trigger, sourceEl) {
     return;
   }
   state.view = hpEditView(res.hp, null);
+  /* 记住刚写回的 hp：稍后「重试角色卡」用 hpEditView 合并时不会拿 load 时的旧快照盖回旧值。 */
+  try {
+    if (state.item) {
+      state.item.metadata = state.item.metadata || {};
+      state.item.metadata[HP_META_KEY] = res.hp;
+    }
+  } catch (eHp) { /* 忽略 */ }
   var defsObj = {};
   var keepDefs = false;
   for (var i = 0; i < HPE_DEF_KEYS.length; i++) {
@@ -581,6 +754,8 @@ if (els.pin) {
   });
 }
 if (els.lock) els.lock.addEventListener("click", function () { void toggleLock(); });
+if (els.hide) els.hide.addEventListener("change", function () { void toggleHide(); });
+if (els.cardRetry) els.cardRetry.addEventListener("click", function () { void retryCardDefaults(); });
 if (els.repaint) els.repaint.addEventListener("click", repaintBars);
 
 var inputs = [els.cur, els.max, els.temp];

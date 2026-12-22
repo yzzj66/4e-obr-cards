@@ -63,7 +63,7 @@ export const ID_SETTINGS_WIN = NS + "/settings-window";
  * id 与其它窗口都不同 → 可以和速览 / 先攻条同时开着；位置按窗口名 "hpEdit" 单独记。 */
 export const ID_HP_EDIT = NS + "/hp-edit";
 
-export const PLUGIN_VERSION = "2.5.8";
+export const PLUGIN_VERSION = "3.0.0";
 
 /**
  * 站点根地址。
@@ -226,6 +226,20 @@ export const ID_PORTAL_EDIT = NS + "/portal-edit";
 export const ID_PORTAL_DEST = NS + "/portal-dest";
 export const URL_PORTAL_EDIT = new URL("portal-edit.html", URL_BASE).href;
 export const URL_PORTAL_DEST = new URL("portal-dest.html", URL_BASE).href;
+/* v3.0：状态挂载 + 诊断 + 独立的先攻加值缓存。键名与 background.core.js 一致。 */
+export const KEY_MARKS = NS + "/marks";
+export const KEY_MARK_ITEM = NS + "/mark";
+export const KEY_INIT_BONUS = NS + "/init-bonus";
+export const KEY_INIT_PRESET = NS + "/init-preset";
+export const ID_MARKS = NS + "/marks-window";
+export const ID_MARKS_PICKER = NS + "/marks-picker";
+export const URL_MARKS = new URL("marks.html", URL_BASE).href;
+export const URL_MARKS_PICKER = new URL("marks-picker.html", URL_BASE).href;
+export const CH_OPEN_MARKS = NS + "/open-marks";
+export const CH_MARKS_CHANGED = NS + "/marks-changed";
+export const CH_DIAG_GET = NS + "/diag-get";
+export const CH_DIAG_DATA = NS + "/diag-data";
+export const CH_ROOM_CLEANED = NS + "/room-cleaned";
 export const LS_DICE_ANIM = "4enext/dice/anim";
 /** 记录窗口默认只显示最近几条（其余滚 / 点「展开全部」看）。 */
 export const HIST_VISIBLE_ROWS = 4;
@@ -647,6 +661,7 @@ export async function getRoomUsage() {
   else if (local && local.cards.length) cardScope = "local";
   /* v2.5.8：16KB 是**整个房间 metadata** 共享上限，其它插件也占；统计总量 / 本插件 / 其它。 */
   let totalBytes = 0, oursBytes = 0, top = [];
+  let legacy = [];
   try {
     totalBytes = JSON.stringify(meta || {}).length;
     const rows = [];
@@ -658,6 +673,27 @@ export async function getRoomUsage() {
     rows.sort((a, b) => b.bytes - a.bytes);
     top = rows.slice(0, 5);
   } catch (e) { /* 忽略 */ }
+  /* v3.0：列出会占 16KB 的旧版残留；只读展示，清理走 cleanupLegacyRoomData()。 */
+  try {
+    const legacyRolls = meta[KEY_ROLLS];
+    const legacyRollRows = legacyRolls && Array.isArray(legacyRolls.rows) ? legacyRolls.rows.length : 0;
+    if (legacyRollRows) {
+      legacy.push({ key: KEY_ROLLS, kind: "rolls", rows: legacyRollRows, bytes: jsonBytes(legacyRolls), cleanable: true });
+    }
+    const legacyInit = meta[KEY_INITIATIVE];
+    const legacyInitRows = legacyInit && Array.isArray(legacyInit.entries) ? legacyInit.entries.length : 0;
+    const combatBox = sceneRaw[KEY_COMBAT] || roomRaw[KEY_COMBAT] || null;
+    const migratedAt = combatBox && typeof combatBox.migratedAt === "number" ? combatBox.migratedAt : 0;
+    if (legacyInitRows) {
+      const initAt = legacyInit && typeof legacyInit.updatedAt === "number" ? legacyInit.updatedAt : 0;
+      const initCleanable = !!(migratedAt && initAt <= migratedAt);
+      legacy.push({
+        key: KEY_INITIATIVE, kind: "initiative", entries: legacyInitRows, bytes: jsonBytes(legacyInit),
+        cleanable: initCleanable, migrated: !!migratedAt
+      });
+    }
+    legacy.sort((a, b) => b.bytes - a.bytes);
+  } catch (eLegacy) { legacy = []; }
   return {
     bytes: totalBytes,
     max: ROOM_HARD_BYTES,
@@ -672,8 +708,146 @@ export async function getRoomUsage() {
     localCards: local ? local.cards.length : 0,
     cardScope: cardScope,
     rows: readDiceHistoryRows().length,
-    entries: tokenInits || legacyEntries
+    entries: tokenInits || legacyEntries,
+    legacy: legacy,
+    legacyBytes: legacy.reduce((n, r) => n + (r.bytes || 0), 0)
   };
+}
+
+/** 房间 id（清理旧残留的 localStorage 备份按房间隔离）。 */
+function legacyRoomId() {
+  try {
+    if (typeof OBR !== "undefined" && OBR.room && typeof OBR.room.id === "string" && OBR.room.id) return OBR.room.id;
+  } catch (e) { /* 忽略 */ }
+  try {
+    const u = new URL(location.href);
+    return u.searchParams.get("room") || u.searchParams.get("roomId") || "default";
+  } catch (e2) { return "default"; }
+}
+
+/**
+ * v3.0（B6）：清理旧版残留。只由 GM 执行；先备份到 localStorage，再清：
+ *   · KEY_ROLLS 有 rows → 清成空名单（骰子历史已在本机）；
+ *   · KEY_INITIATIVE 仅当 combat.migratedAt 存在且旧名单 updatedAt ≤ migratedAt 才清；
+ *     没迁移过的旧名单原样保留。
+ * 返回 { ok, cleared:[key…], skipped:[…], backupKey, error? }。
+ */
+export async function cleanupLegacyRoomData() {
+  let role = "";
+  try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
+  if (role !== "GM") return { ok: false, reason: "role", cleared: [], skipped: [], message: "只有城主能清理房间旧版残留" };
+  let roomRaw = {}, sceneRaw = {};
+  try { roomRaw = (await OBR.room.getMetadata()) || {}; } catch (eR) { roomRaw = {}; }
+  try { sceneRaw = (await OBR.scene.getMetadata()) || {}; } catch (eS) { sceneRaw = {}; }
+  const backupKey = "4enext/room-legacy-backup/" + legacyRoomId();
+  const backup = {
+    v: 1, at: Date.now(),
+    room: { rolls: roomRaw[KEY_ROLLS] || null, initiative: roomRaw[KEY_INITIATIVE] || null },
+    scene: { rolls: sceneRaw[KEY_ROLLS] || null, initiative: sceneRaw[KEY_INITIATIVE] || null }
+  };
+  let backed = false;
+  try {
+    localStorage.setItem(backupKey, JSON.stringify(backup));
+    backed = true;
+  } catch (eBackup) { /* 备份失败仍可清理？不——先不删，提示用户 */ }
+  if (!backed) return { ok: false, reason: "backup", cleared: [], skipped: [], message: "本机存不下旧数据备份，未清理" };
+
+  const cleared = [];
+  const skipped = [];
+  let firstError = null;
+  async function writeKey(store, key, value) {
+    try {
+      if (store === "room") await OBR.room.setMetadata({ [key]: value });
+      else await OBR.scene.setMetadata({ [key]: value });
+      cleared.push(key + "@" + store);
+    } catch (eWrite) {
+      if (!firstError) firstError = eWrite;
+    }
+  }
+  let rollsCleared = false;
+  for (const [store, raw] of [["room", roomRaw], ["scene", sceneRaw]]) {
+    const box = raw[KEY_ROLLS];
+    if (box && Array.isArray(box.rows) && box.rows.length) {
+      const seq = typeof box.seq === "number" && isFinite(box.seq) ? Math.round(box.seq) : 0;
+      await writeKey(store, KEY_ROLLS, { v: 1, updatedAt: Date.now(), seq: seq + 1, rows: [] });
+      rollsCleared = true;
+    }
+  }
+  if (!rollsCleared) skipped.push(KEY_ROLLS);
+  const combatBox = sceneRaw[KEY_COMBAT] || roomRaw[KEY_COMBAT] || null;
+  const migratedAt = combatBox && typeof combatBox.migratedAt === "number" ? combatBox.migratedAt : 0;
+  let initSeen = false, initCleared = false;
+  for (const [store, raw] of [["room", roomRaw], ["scene", sceneRaw]]) {
+    const box = raw[KEY_INITIATIVE];
+    if (!box || !Array.isArray(box.entries) || !box.entries.length) continue;
+    initSeen = true;
+    const at = typeof box.updatedAt === "number" ? box.updatedAt : 0;
+    if (!migratedAt || at > migratedAt) { skipped.push(KEY_INITIATIVE + "@" + store); continue; }
+    await writeKey(store, KEY_INITIATIVE, { v: 1, updatedAt: Date.now(), phase: "idle", round: 1, surprise: false, activeId: "", entries: [] });
+    initCleared = true;
+  }
+  if (initSeen && !initCleared) skipped.push(KEY_INITIATIVE);
+  if (firstError) {
+    return { ok: cleared.length > 0, partial: cleared.length > 0, cleared, skipped, backupKey, error: firstError, message: "部分旧数据清理失败：" + msgOf(firstError) };
+  }
+  try {
+    await OBR.broadcast.sendMessage(CH_ROOM_CLEANED, { cleared: cleared.slice(), at: Date.now() }, { destination: "LOCAL" });
+  } catch (eBc) { /* 后台不在线也不影响清理 */ }
+  return { ok: true, cleared, skipped, backupKey };
+}
+
+/** v3.0（B7）：向后台要一份诊断快照（环形日志 / 窗口 / token 先攻 / 房间键）；超时返回 null。 */
+export function requestDiagSnapshot(timeoutMs) {
+  return new Promise(function (resolve) {
+    let done = false, off = null, timer = 0;
+    const reqId = "diag-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+    const finish = function (value) {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      if (off) { try { off(); } catch (e) { /* 忽略 */ } }
+      resolve(value);
+    };
+    timer = setTimeout(function () { finish(null); }, timeoutMs || 2200);
+    try {
+      off = OBR.broadcast.onMessage(CH_DIAG_DATA, function (ev) {
+        const d = ev && ev.data !== undefined ? ev.data : ev;
+        if (!d || typeof d !== "object" || String(d.reqId || "") !== reqId) return;
+        finish(d);
+      });
+      OBR.broadcast.sendMessage(CH_DIAG_GET, { reqId: reqId, to: "settings", at: Date.now() }, { destination: "LOCAL" })
+        .catch(function () { finish(null); });
+    } catch (e) { finish(null); }
+  });
+}
+
+/** 设置页「诊断」用：合并后台快照 + 当前房间用量（以及可选的浏览器信息）。 */
+export async function collectDiagnosticReport(extra) {
+  let bg = null, usage = null;
+  try { bg = await requestDiagSnapshot(2200); } catch (eBg) { bg = null; }
+  try { usage = await getRoomUsage(); } catch (eUse) { usage = null; }
+  let ua = "";
+  try { ua = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : ""; } catch (eUa) { /* 忽略 */ }
+  let href = "";
+  try { href = String(location.href); } catch (eH) { /* 忽略 */ }
+  return Object.assign({
+    app: "4eNEXT to Owlbear", version: PLUGIN_VERSION,
+    generatedAt: new Date().toISOString(),
+    browser: { userAgent: ua, url: href },
+    pluginPage: true,
+    backgroundOnline: !!bg
+  }, bg || {}, extra || {}, {
+    browser: { userAgent: (bg && bg.userAgent) || ua, url: href },
+    roomUsage: usage
+  });
+}
+
+/** 设置页 → 后台：打开状态挂载配置窗（本机客户端）。 */
+export async function openMarksConfig() {
+  try {
+    await OBR.broadcast.sendMessage(CH_OPEN_MARKS, { at: Date.now() }, { destination: "LOCAL" });
+    return true;
+  } catch (e) { return false; }
 }
 
 /** 清空骰子历史（v1.9.2 起：清**本机**历史；GM 顺带清房间里的旧残留）。
@@ -858,6 +1032,8 @@ export async function bindToken(itemId, cardId) {
       if (init) {
         if (v2) it.metadata[KEY_INIT] = Object.assign({}, prevInit, { bonus: init.bonus, updatedAt: Date.now() });
         else it.metadata[KEY_INIT] = init;
+        /* v3.0：独立缓存先攻加值。移出 / 解绑 / 旧缓存被覆盖时，重新加入仍能拿到加值。 */
+        it.metadata[KEY_INIT_BONUS] = { v: 1, bonus: init.bonus, cardId: cardId, updatedAt: init.updatedAt };
       } else if (v2) {
         const kept = Object.assign({}, prevInit);
         delete kept.cardId;
@@ -984,6 +1160,7 @@ export async function propagateCardStats(cards, updatedIds) {
         } else {
           it.metadata[KEY_INIT] = { bonus: p.st.bonus, cardId: p.bind, updatedAt: Date.now() };
         }
+        it.metadata[KEY_INIT_BONUS] = { v: 1, bonus: p.st.bonus, cardId: p.bind, updatedAt: Date.now() };
       }
     }
   });
@@ -1172,4 +1349,21 @@ export function readDiceAutoOpenPref() {
 export function setDiceAutoOpenPref(on) {
   try { localStorage.setItem(DICE_AUTOSTART_KEY, on ? "1" : "0"); } catch (e) { /* 忽略 */ }
   return !!on;
+}
+
+/* v3.0：绑定 / 状态挂载 / 先攻共用的所有权判定（GM 任意；玩家只能操作自己创建的 token）。 */
+export function mayManageOwnedItem(item, role, playerId) {
+  if (!item || !item.id) return false;
+  if (role === "GM") return true;
+  return !!(playerId && item.createdUserId && String(item.createdUserId) === String(playerId));
+}
+
+/** v3.0：独立的先攻加值缓存对象（写入 token.metadata[KEY_INIT_BONUS]）。 */
+export function initBonusRecord(bonus, cardId) {
+  return {
+    v: 1,
+    bonus: Math.max(-99, Math.min(999, Math.round(Number(bonus) || 0))),
+    cardId: typeof cardId === "string" ? cardId : "",
+    updatedAt: Date.now()
+  };
 }

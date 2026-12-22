@@ -43,7 +43,8 @@
 
 import OBR from "../vendor/obr-sdk.js";
 import {
-  INIT_META_V, KEY_BIND, KEY_COMBAT, KEY_INIT, KEY_INITIATIVE, NS, diceHistoryRoomId, esc, findCard, getCards, notify
+  INIT_META_V, KEY_BIND, KEY_COMBAT, KEY_INIT, KEY_INIT_BONUS, KEY_INIT_PRESET, KEY_INITIATIVE, NS,
+  diceHistoryRoomId, esc, findCard, getCards, notify
 } from "./common.js";
 import { initiativeBonus } from "./glance.js";
 
@@ -495,10 +496,18 @@ export function setActiveEntry(state, tokenId) {
 /** 从 token 上取加值：优先 init 元数据（v2 条目 / 旧版加值缓存都行），其次按绑定卡现算，都没有就 +0。
  *  v2.5 兼容：v1.2 时代 token 上的 init 是**一个数字**（加值），按加值读，不报错。 */
 export function bonusOfItem(item, cards) {
+  const presetRaw = item && item.metadata ? item.metadata[KEY_INIT_PRESET] : null;
+  const preset = Math.round(Number(presetRaw && presetRaw.v != null ? presetRaw.v : presetRaw));
+  if (isFinite(preset) && preset >= 1 && preset <= 99) return preset;
   const m = item && item.metadata ? item.metadata[KEY_INIT] : null;
   if (typeof m === "number" && isFinite(m)) return clamp(Math.round(m), INIT_MIN, INIT_MAX);
   if (m && typeof m === "object" && typeof m.bonus === "number" && isFinite(m.bonus)) {
     return clamp(Math.round(m.bonus), INIT_MIN, INIT_MAX);
+  }
+  /* v3.0：移出 / 解绑后独立缓存仍在，重新加入不会变成 0。 */
+  const saved = item && item.metadata ? item.metadata[KEY_INIT_BONUS] : null;
+  if (saved && typeof saved === "object" && typeof saved.bonus === "number" && isFinite(saved.bonus)) {
+    return clamp(Math.round(saved.bonus), INIT_MIN, INIT_MAX);
   }
   const cardId = item && item.metadata ? item.metadata[KEY_BIND] : null;
   const card = typeof cardId === "string" ? findCard(cards || [], cardId) : null;
@@ -852,7 +861,7 @@ export async function readInitiative() {
     let combat = await readCombatState();
     if (!entries.length) {
       const legacy = await readLegacyInitiative();
-      if (legacy) {
+      if (legacy && !combat.migratedAt) {
         let role = "";
         try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
         if (role === "GM" && !combat.migratedAt) {
@@ -937,11 +946,18 @@ async function persistInitiativeOnce(next, items) {
           const id = String(d.id);
           if (want[id]) {
             d.metadata[KEY_INIT] = want[id];
+            d.metadata[KEY_INIT_BONUS] = { v: 1, bonus: want[id].bonus, cardId: d.metadata[KEY_BIND] || "", updatedAt: Date.now() };
           } else {
             const prevInit = d.metadata[KEY_INIT];
             if (prevInit && typeof prevInit === "object" && prevInit.v === INIT_META_V) {
               /* v2.5.8：移出时保留加值缓存（否则重新加入先攻会丢角色卡加值）。 */
               d.metadata[KEY_INIT] = {
+                bonus: Math.round(Number(prevInit.bonus) || 0),
+                cardId: d.metadata[KEY_BIND] || "",
+                updatedAt: Date.now()
+              };
+              d.metadata[KEY_INIT_BONUS] = {
+                v: 1,
                 bonus: Math.round(Number(prevInit.bonus) || 0),
                 cardId: d.metadata[KEY_BIND] || "",
                 updatedAt: Date.now()
@@ -1157,6 +1173,7 @@ export async function syncInitBonuses(cards) {
     return 0;
   }
   const want = {};
+  const bonusCache = {};
   for (const it of items) {
     if (!it || it.type !== "IMAGE" || !it.metadata) continue;
     const cardId = it.metadata[KEY_BIND];
@@ -1166,9 +1183,15 @@ export async function syncInitBonuses(cards) {
     let bonus = 0;
     try { bonus = initiativeBonus(card.char); } catch (e) { continue; }
     const cur = it.metadata[KEY_INIT];
+    bonusCache[it.id] = { v: 1, bonus: bonus, cardId: cardId, updatedAt: Date.now() };
+    const cacheCur = it.metadata[KEY_INIT_BONUS];
+    const cacheSame = !!(cacheCur && typeof cacheCur === "object" && cacheCur.bonus === bonus && cacheCur.cardId === cardId);
     if (cur && typeof cur === "object") {
       const v2 = cur.v === INIT_META_V;
-      if (cur.bonus === bonus && (v2 || cur.cardId === cardId)) continue;
+      if (cur.bonus === bonus && (v2 || cur.cardId === cardId)) {
+        if (!cacheSame) want[it.id] = Object.assign({}, cur);
+        continue;
+      }
       if (v2) {
         const meta = Object.assign({}, cur, { bonus: bonus, updatedAt: Date.now() });
         if (cur.d20 !== null && cur.d20 !== undefined && isFinite(Number(cur.d20))) {
@@ -1189,6 +1212,7 @@ export async function syncInitBonuses(cards) {
       for (const d of drafts) {
         if (!d.metadata || typeof d.metadata !== "object") d.metadata = {};
         d.metadata[KEY_INIT] = want[d.id];
+        if (bonusCache[d.id]) d.metadata[KEY_INIT_BONUS] = bonusCache[d.id];
       }
     });
   } catch (e) {

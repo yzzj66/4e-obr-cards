@@ -1,13 +1,13 @@
-/*! 4eNEXT to owlbear · background.bundle.js  (v2.5.8)
+/*! 4eNEXT to owlbear · background.bundle.js  (v3.0.0)
  * ---------------------------------------------------------------------------
  * 这是后台页唯一加载的脚本：纯「经典脚本」，没有 type="module"，没有 import/export，
  * 不依赖任何 CDN。内容是：
  *   1) vendor/obr-sdk.js —— @owlbear-rodeo/sdk 3.1.0（esm.sh 打包），去掉末尾的 export{}
  *   2) assets/background.core.js —— 右键菜单 / 工具栏 / 浮动按钮 / token 血条 / 自诊断
  *
- * 不要手改本文件。改逻辑请改 assets/background.core.js，然后：
+ * 不要手改本文件。改逻辑请改 assets/background/*.js，然后：
  *     node dev/build-background.mjs
- * 生成时间：2026-11-27T11:12:56.758Z
+ * 生成时间：2026-12-22T15:28:43.360Z
  * --------------------------------------------------------------------------- */
 (function () {
 "use strict";
@@ -40,7 +40,8 @@ if (!OBR || typeof OBR.onReady !== "function") {
   return;
 }
 
-/* ==================== 2/2  插件逻辑（assets/background.core.js） ==================== */
+/* ==================== 2/2  插件逻辑（assets/background/*.js，按文件名顺序） ==================== */
+/* 4eNEXT to owlbear · background 分段：常量 / 房间数据预算（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* 4eNEXT to owlbear · 后台逻辑（单文件「经典脚本」，没有 import / export）
  * ---------------------------------------------------------------------------
  * 本文件不直接被浏览器加载：dev/build-background.mjs 把它和 vendor/obr-sdk.js
@@ -90,6 +91,8 @@ var ID_DICE_HIST = NS + "/dice-history-window";
 var ID_HP_EDIT = NS + "/hp-edit";
 
 var ID_SETTINGS_WIN = NS + "/settings-window";
+var ID_MARKS = NS + "/marks-window";
+var ID_MARKS_PICKER = NS + "/marks-picker";
 
 var ID_STRIP = NS + "/initiative-strip";
 var TOOL_ID = NS + "/panel-tool";
@@ -101,7 +104,7 @@ var TOOL_SETTINGS_ID = NS + "/settings-tool";
 var CH_HELLO = NS + "/diag-hello";
 var CH_PING = NS + "/diag-ping";
 var CH_PONG = NS + "/diag-pong";
-var PLUGIN_VERSION = "2.5.8";
+var PLUGIN_VERSION = "3.0.0";
 var localStorageQuotaWarned = false;
 function safeLocalSet(key, value) {
   try { localStorage.setItem(key, value); return true; } catch (e) {
@@ -300,6 +303,9 @@ var KEY_INIT = NS + "/init";
 var INIT_META_V = 2;
 var KEY_COMBAT = NS + "/combat";
 var COMBAT_META_V = 1;
+var KEY_INIT_BONUS = NS + "/init-bonus";
+var KEY_MARKS = NS + "/marks";
+var KEY_MARK_ITEM = NS + "/mark";
 var LS_INIT_BACKUP_PREFIX = "4enext/init-backup/";
 
 var INIT_MENU_ADD = NS + "/init-add";
@@ -436,6 +442,12 @@ var CH_STRIP_CMD = NS + "/strip-cmd";
 var CH_WIN_CLOSE = NS + "/win-close";
 var CH_WIN_RESIZE = NS + "/win-resize";
 var WIN_SIZE_PREFIX = "4enext/win-size/";
+/* v3.0：状态挂载 / 诊断（与 assets/common.js 逐字一致）。 */
+var CH_OPEN_MARKS = NS + "/open-marks";
+var CH_MARKS_CHANGED = NS + "/marks-changed";
+var CH_DIAG_GET = NS + "/diag-get";
+var CH_DIAG_DATA = NS + "/diag-data";
+var CH_ROOM_CLEANED = NS + "/room-cleaned";
 /* v1.8.2：先攻条点卡片时页面先广播这个频道，后台 1.5s 内不自动弹速览（与 common.js 逐字一致）。 */
 var CH_GLANCE_SUPPRESS = NS + "/glance-suppress";
 
@@ -483,6 +495,8 @@ var URL_HP_EDIT = pageUrl("hp-edit.html");
 var URL_SETTINGS = pageUrl("settings.html");
 var URL_BIND = pageUrl("bind.html");
 var URL_BUTTON = pageUrl("button.html");
+var URL_MARKS = pageUrl("marks.html");
+var URL_MARKS_PICKER = pageUrl("marks-picker.html");
 
 /* v2.5.8：传送门（核心）。 */
 var KEY_PORTAL = NS + "/portal";
@@ -510,9 +524,19 @@ var PORTAL_PREVIEW_TAG = NS + "/portal-preview";
 var PORTAL_GHOST_TAG = NS + "/portal-ghost";
 var PORTAL_PAIR_TAG = NS + "/portal-pair-preview";
 
+/* 4eNEXT to owlbear · background 分段：日志环形缓冲 / 通知 / 失败上报（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 1. 日志 / 通知 / 失败上报（成功不打扰，失败必可见） ---- */
+/* v3.0：最近 200 条环形日志（不写房间 / 不写本机，设置页需要时通过 CH_DIAG_GET 取）。 */
+var LOG_RING = [];
+var LOG_RING_MAX = 200;
 function pageLog(kind, text) {
-  var line = "[" + new Date().toISOString().slice(11, 19) + "] " + text;
+  var now = Date.now();
+  var iso = new Date(now).toISOString();
+  var line = "[" + iso.slice(11, 19) + "] " + text;
+  try {
+    LOG_RING.push({ ts: now, iso: iso, level: String(kind || "info"), msg: String(text == null ? "" : text) });
+    if (LOG_RING.length > LOG_RING_MAX) LOG_RING.splice(0, LOG_RING.length - LOG_RING_MAX);
+  } catch (eRing) { /* 忽略 */ }
   try {
     var box = document.getElementById("diag-log");
     if (box) {
@@ -588,6 +612,7 @@ function attempt(where, fn) {
   }
 }
 
+/* 4eNEXT to owlbear · background 分段：独立窗口 / 血条窗租约 / 先攻条（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 var WINS = {
 
   panel: { id: ID_PANEL, url: URL_PANEL, width: 960, height: 660 },
@@ -599,6 +624,8 @@ var WINS = {
   diceHistory: { id: ID_DICE_HIST, url: URL_DICE_HIST, width: 300, height: 240 },
 
   settings: { id: ID_SETTINGS_WIN, url: URL_SETTINGS, width: 860, height: 620 },
+
+  marks: { id: ID_MARKS, url: URL_MARKS, width: 580, height: 660 },
 
   hpEdit: { id: ID_HP_EDIT, url: URL_HP_EDIT, width: HPE_W, height: HPE_H },
 
@@ -1467,6 +1494,7 @@ var stripDragTimer = null;
 var stripDragWanted = null;
 var stripDragBusy = false;
 
+/* 4eNEXT to owlbear · background 分段：右键菜单 / 绑定闭环 / 状态入口 / 速览目标租约（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 4. 先攻条：三档高度 / 折叠药丸 / 拖动 / 命令频道 ---- */
 function stripHeightFor(phase) {
   if (phase === "combat") return STRIP_H_COMBAT;
@@ -2137,6 +2165,67 @@ async function onHpBarEdit(context) {
   await openHpEdit(item.id);
 }
 
+/* v3.0（C12）：绑定相关操作共用一套权限检查 —— GM 任意，玩家只能动自己创建的 token。 */
+async function bindOwnerCheck(item, verb) {
+  if (!item || !item.id) return { ok: false, message: "没有读到选中的 token" };
+  var role = "", pid = "";
+  try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
+  if (role === "GM") return { ok: true, role: role, pid: pid, item: item };
+  try { pid = await OBR.player.getId(); } catch (eId) { pid = ""; }
+  var fresh = item;
+  try { fresh = (await OBR.scene.items.getItems([item.id]))[0] || item; } catch (eGet) { fresh = item; }
+  if (!pid || !fresh || !fresh.createdUserId || fresh.createdUserId !== pid) {
+    var msg = "只能" + (verb || "操作") + "自己创建的 token；别人的 token 请让城主操作";
+    notify(msg, "WARNING");
+    return { ok: false, message: msg };
+  }
+  return { ok: true, role: role, pid: pid, item: fresh };
+}
+
+async function openBindFlow(itemId, extra) {
+  var url = URL_BIND + "?item=" + encodeURIComponent(itemId);
+  if (extra === "join") url += "&join=1";
+  else if (extra === "unbind") url += "&unbind=1";
+  try {
+    await OBR.modal.open({ id: ID_BIND, url: url, width: 440, height: 600 });
+    stepOk("绑定弹窗已打开");
+  } catch (e) {
+    stepFail("打开绑定弹窗", e);
+  }
+}
+
+async function openBindMenu(context, extra) {
+  var item = context && context.items && context.items[0] ? context.items[0] : null;
+  var chk = await bindOwnerCheck(item, extra === "unbind" ? "解绑" : (extra === "join" ? "绑定并加入先攻" : "绑定"));
+  if (!chk.ok) return;
+  if (extra === "unbind") {
+    var hasBind = !!(chk.item.metadata && typeof chk.item.metadata[KEY_BIND] === "string" && chk.item.metadata[KEY_BIND]);
+    if (!hasBind) { notify("这枚 token 没有绑定角色卡", "WARNING"); return; }
+  }
+  return openBindFlow(chk.item.id, extra);
+}
+
+async function onBindHealMenu(context) {
+  var item = context && context.items && context.items[0] ? context.items[0] : null;
+  var chk = await bindOwnerCheck(item, "修复绑定");
+  if (!chk.ok) return;
+  item = chk.item;
+  var cards = await getCards();
+  var bound = item.metadata ? item.metadata[KEY_BIND] : "";
+  if (typeof bound === "string" && bound && findCard(cards, bound)) {
+    notify("这枚 token 的绑定正常，不需要修复", "WARNING");
+    return;
+  }
+  var byName = findCardByName(cards, item.name);
+  if (!byName) {
+    notify("没有找到同名角色卡；请用「绑定 4E NEXT 角色卡」手动选择", "WARNING");
+    return;
+  }
+  var ok = await healBinding(item.id, byName.id);
+  if (ok) notify("已按名字修复绑定：" + (byName.name || "角色卡"), "WARNING");
+  else notify("修复绑定失败：可能没有这枚 token 的修改权限", "ERROR");
+}
+
 async function registerContextMenu() {
   if (!OBR.contextMenu || typeof OBR.contextMenu.create !== "function") {
     throw new Error("SDK 没有 OBR.contextMenu.create");
@@ -2152,37 +2241,36 @@ async function registerContextMenu() {
         max: 1
       }
     }],
-    onClick: async function (context) {
-      var id = context && context.items && context.items[0] ? context.items[0].id : "";
-      if (!id) {
-        notify("没有读到选中的 token，右键请对着一个图片 token 再试", "WARNING");
-        return;
-      }
-      /* v2.5.8：玩家也能绑定自己的 token（FS 同款）；别人的 token 仍只 GM 能绑。 */
-      try {
-        var bindRole = await OBR.player.getRole();
-        if (bindRole !== "GM") {
-          var bindMyId = "";
-          try { bindMyId = await OBR.player.getId(); } catch (eBId) { bindMyId = ""; }
-          var bindItem = (await OBR.scene.items.getItems([id]))[0] || null;
-          if (!bindMyId || !bindItem || bindItem.createdUserId !== bindMyId) {
-            notify("只能绑定自己创建的 token；别人的 token 请让城主绑定", "WARNING");
-            return;
-          }
-        }
-      } catch (eBindChk) { /* 检查失败按老逻辑继续 */ }
-      try {
-        await OBR.modal.open({
-          id: ID_BIND,
-          url: URL_BIND + "?item=" + encodeURIComponent(id),
-          width: 440,
-          height: 600
-        });
-        stepOk("绑定弹窗已打开");
-      } catch (e) {
-        stepFail("打开绑定弹窗", e);
-      }
-    }
+    onClick: async function (context) { return openBindMenu(context, ""); }
+  });
+
+  /* v3.0（C12）：绑定并加入先攻 / 修复失效绑定 / 解除绑定。 */
+  await createContextMenu({
+    id: NS + "/bind-join-menu",
+    icons: [{
+      icon: ICON_URL,
+      label: "绑定并加入先攻",
+      filter: { every: [{ key: "type", value: "IMAGE" }], max: 1 }
+    }],
+    onClick: async function (context) { return openBindMenu(context, "join"); }
+  });
+  await createContextMenu({
+    id: NS + "/bind-heal-menu",
+    icons: [{
+      icon: ICON_URL,
+      label: "修复卡片绑定",
+      filter: { every: [{ key: "type", value: "IMAGE" }], max: 1 }
+    }],
+    onClick: async function (context) { return onBindHealMenu(context); }
+  });
+  await createContextMenu({
+    id: NS + "/bind-unbind-menu",
+    icons: [{
+      icon: ICON_URL,
+      label: "解除卡片绑定",
+      filter: { every: [{ key: "type", value: "IMAGE" }], max: 1 }
+    }],
+    onClick: async function (context) { return openBindMenu(context, "unbind"); }
   });
 
   await registerInitMenus();
@@ -2241,6 +2329,17 @@ async function registerContextMenu() {
       filter: { max: 1, every: [{ key: "type", value: "IMAGE" }] }
     }],
     onClick: function () { void openGlance("右键「速览」"); }
+  });
+
+  /* v3.0：状态挂载入口。filter 只看 type（不按 metadata 过滤，玩家端也能稳定看到）；权限在 onClick 判。 */
+  await createContextMenu({
+    id: NS + "/marks-menu",
+    icons: [{
+      icon: ICON_URL,
+      label: "状态",
+      filter: { every: [{ key: "type", value: "IMAGE" }] }
+    }],
+    onClick: function (context) { return onMarksMenuClick(context); }
   });
 
   /* v2.5.8：GM 右键 → 编辑传送门。filter 不能按 metadata 值相等（值对象，永远不匹配），
@@ -2482,6 +2581,7 @@ async function infoViewport() {
   return vp;
 }
 
+/* 4eNEXT to owlbear · background 分段：速览数据 / 选中联动（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 6. 速览弹窗 /info：尺寸 / 位置记忆 / 拖动 ---- */
 function infoSize(vp, mode) {
   var wantW = mode === "full" ? INFO_W_FULL : INFO_W_COMPACT;
@@ -2831,15 +2931,31 @@ async function resolveBinding(item) {
 /** 名字兜底命中后，把正确的卡片 id 写回 token（只修不伤；失败只记日志）。 */
 async function healBinding(itemId, cardId) {
   try {
+    var cardBonus = await cardInitBonusOf(cardId);
     await OBR.scene.items.updateItems([itemId], function (items) {
       for (var i = 0; i < items.length; i++) {
-        if (!items[i].metadata || typeof items[i].metadata !== "object") items[i].metadata = {};
-        items[i].metadata[KEY_BIND] = cardId;
+        var it = items[i];
+        if (!it.metadata || typeof it.metadata !== "object") it.metadata = {};
+        it.metadata[KEY_BIND] = cardId;
+        if (cardBonus != null) {
+          var stamp = Date.now();
+          it.metadata[KEY_INIT_BONUS] = { v: 1, bonus: cardBonus, cardId: cardId, updatedAt: stamp };
+          var oldInit = it.metadata[KEY_INIT];
+          if (oldInit && typeof oldInit === "object" && oldInit.v === INIT_META_V) {
+            var upd = Object.assign({}, oldInit, { bonus: cardBonus, updatedAt: stamp });
+            if (oldInit.d20 !== null && oldInit.d20 !== undefined && isFinite(Number(oldInit.d20))) {
+              upd.init = initClamp(Math.round(Number(oldInit.d20)) + cardBonus, -99, 999);
+            }
+            it.metadata[KEY_INIT] = upd;
+          }
+        }
       }
     });
     pageLog("ok", "按名字修复了 token " + itemId + " 的卡片绑定 → " + cardId);
+    return true;
   } catch (e) {
     pageLog("info", "修复卡片绑定失败（" + itemId + "）：" + errText(e));
+    return false;
   }
 }
 
@@ -2939,7 +3055,8 @@ async function refreshInfo() {
 
   /* v2.5.8：选中非绑卡 token / 多选 → 速览保持当前内容，不关闭。 */
   if (infoOpen) pageLog("info", "info keep（选中无卡）");
-  /* v2.5.8：非 GM 不再自动弹血条编辑窗；locked/hide 对非 GM 一律不弹。 */
+  /* v3.0（C11）：非 GM 只有自己的 token 才自动弹；locked 只影响对其他玩家的数字显示，
+   * 不再阻挡 owner 编辑自己的 token。hide=true 仍不自动弹。 */
   var hpRole = "";
   var hpPid = "";
   try { hpRole = await OBR.player.getRole(); } catch (eRole) { hpRole = ""; }
@@ -2948,12 +3065,12 @@ async function refreshInfo() {
   var hpLockedNow = !hpMetaNow || hpMetaNow.locked !== false;
   var hpHiddenNow = !!(hpMetaNow && hpMetaNow.hide === true);
   var isOwnerNow = !!(hpPid && item.createdUserId === hpPid);
-  if (hpRole !== "GM" && (hpLockedNow || hpHiddenNow)) {
+  if (hpRole !== "GM" && hpHiddenNow) {
     if (winOpen["hpEdit"] && hpEditTarget.itemId === item.id) {
       try { await closeWin("hpEdit"); } catch (eClose) { /* 忽略 */ }
       try { notify("这枚 token 的血条已隐藏", "WARNING"); } catch (eNote) { /* 忽略 */ }
     }
-    pageLog("info", "hpEdit skip（非GM/锁定/隐藏）token=" + item.id + " locked=" + hpLockedNow + " hide=" + hpHiddenNow);
+    pageLog("info", "hpEdit skip（非GM/隐藏）token=" + item.id + " locked=" + hpLockedNow + " hide=" + hpHiddenNow);
     return;
   }
   if (hpRole !== "GM" && !isOwnerNow) {
@@ -2975,6 +3092,8 @@ async function refreshInfo() {
 }
 
 var pendingRefresh = null;
+
+/* 4eNEXT to owlbear · background 分段：token 血条 / 场景 viewer（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 function scheduleRefresh() {
   if (pendingRefresh) return;
   pendingRefresh = setTimeout(function () {
@@ -3660,6 +3779,8 @@ function initPhase(v) {
 function initTbOf(e) {
   return e && typeof e.tb === "number" && isFinite(e.tb) ? e.tb : 0.5;
 }
+
+/* 4eNEXT to owlbear · background 分段：先攻数据 / 存储 / 迁移 / 加值缓存（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 8. 先攻数据层：normalize / 上限 40 / 写失败降级本机 ---- */
 function initNorm(raw) {
   var out = { v: 1, updatedAt: 0, phase: "idle", round: 1, surprise: false, activeId: "", entries: [] };
@@ -3872,7 +3993,9 @@ async function initRead() {
     var combat = await initReadCombat();
     if (!entries.length) {
       var legacy = await initReadLegacy();
-      if (legacy) return initStateFromLegacy(legacy.raw, combat);
+      /* v3.0：已经迁移过（combat.migratedAt）就说明 token 是真源；
+       * 此时空名单不能再去读旧整份名单，否则「移出最后一条」会被旧名单复活。 */
+      if (legacy && !combat.migratedAt) return initStateFromLegacy(legacy.raw, combat);
       return initLocalFallback() || initStateFromStorage([], combat);
     }
     return initStateFromStorage(entries, combat);
@@ -3938,6 +4061,11 @@ async function initPersistOnce(next, items) {
           if (!itd.metadata || typeof itd.metadata !== "object") itd.metadata = {};
           if (want[itd.id]) {
             itd.metadata[KEY_INIT] = want[itd.id];
+            itd.metadata[KEY_INIT_BONUS] = {
+              v: 1, bonus: want[itd.id].bonus,
+              cardId: itd.metadata[KEY_BIND] || "",
+              updatedAt: Date.now()
+            };
           } else {
             var prevInit = itd.metadata[KEY_INIT];
             if (prevInit && typeof prevInit === "object" && prevInit.v === INIT_META_V) {
@@ -3945,6 +4073,11 @@ async function initPersistOnce(next, items) {
                * 否则重新加入时会丢角色卡先攻加值（变成 0）。 */
               itd.metadata[KEY_INIT] = {
                 bonus: Math.round(Number(prevInit.bonus) || 0),
+                cardId: itd.metadata[KEY_BIND] || "",
+                updatedAt: Date.now()
+              };
+              itd.metadata[KEY_INIT_BONUS] = {
+                v: 1, bonus: Math.round(Number(prevInit.bonus) || 0),
                 cardId: itd.metadata[KEY_BIND] || "",
                 updatedAt: Date.now()
               };
@@ -4190,6 +4323,14 @@ function initBonusOf(item) {
   var m = item && item.metadata ? item.metadata[KEY_INIT] : null;
   /* v2.5 兼容：v1.2 时代 token 上是**一个数字**（先攻加值），按加值读。 */
   if (typeof m === "number" && isFinite(m)) return initClamp(Math.round(m), -99, 999);
+  /* v3.0：v2 条目优先；旧缓存可能被并发覆盖或清掉，独立缓存作为下一次加入的依据。 */
+  if (m && typeof m === "object" && m.v === INIT_META_V && typeof m.bonus === "number" && isFinite(m.bonus)) {
+    return initClamp(Math.round(m.bonus), -99, 999);
+  }
+  var cached = item && item.metadata ? item.metadata[KEY_INIT_BONUS] : null;
+  if (cached && typeof cached === "object" && typeof cached.bonus === "number" && isFinite(cached.bonus)) {
+    return initClamp(Math.round(cached.bonus), -99, 999);
+  }
   if (m && typeof m === "object" && typeof m.bonus === "number" && isFinite(m.bonus)) {
     return initClamp(Math.round(m.bonus), -99, 999);
   }
@@ -4233,6 +4374,10 @@ async function initAdd(item, hidden) {
   var state = await initRead();
   var cards = await getCards();
   var cardId = item.metadata ? item.metadata[KEY_BIND] : null;
+  var cachedBonus = item.metadata ? item.metadata[KEY_INIT_BONUS] : null;
+  if ((!cardId || typeof cardId !== "string") && cachedBonus && typeof cachedBonus.cardId === "string" && cachedBonus.cardId) {
+    cardId = cachedBonus.cardId;
+  }
   var card = typeof cardId === "string" ? findCard(cards, cardId) : null;
   var name = String(item.name || (card && card.name) || "未命名").trim().slice(0, 40) || "未命名";
   var bonus = initBonusOf(item);
@@ -4698,6 +4843,7 @@ async function onInitRequest(ev) {
   }
 }
 
+/* 4eNEXT to owlbear · background 分段：骰子历史迁移 / 清理（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 9. 骰子落库：归一化 / 幂等合并 / 上限 20 条 / 落到本机 ---- */
 function rollSides(type) {
   var m = /^d(\d+)$/i.exec(String(type == null ? "" : type).trim());
@@ -4903,6 +5049,257 @@ async function onRollClear() {
   }
 }
 
+/* 4eNEXT to owlbear · background 分段：3.0 状态挂载 / 诊断快照（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
+/* =====================================================================
+ * v3.0：状态挂载（Marked! 式 token 标签）
+ *   · 配置存 room metadata[KEY_MARKS]（marks-core.js 的 schema；由 marks.html 保存）；
+ *   · 挂载项 = 场景 TEXT item，metadata[KEY_MARK_ITEM] = {v,tokenId,labelId,name,direction,…}；
+ *   · 本段只负责：右键入口 → 打开选择器；配置变化 / 启动时把已挂标签重排、失效清理。
+ *   · 选择器（marks-picker.html）自己增删场景 item；marks-core.js 保持纯函数可单测。
+ * ===================================================================== */
+var marksCorePromise = null;
+function loadMarksCore() {
+  if (!marksCorePromise) {
+    /* 仅 Node 单测注入用（浏览器里没有这个全局）；避免测试去 import 线上 URL。 */
+    if (typeof globalThis !== "undefined" && globalThis.__4eMarksCore) return Promise.resolve(globalThis.__4eMarksCore);
+    var u = new URL("assets/marks-core.js?v=" + encodeURIComponent(PLUGIN_VERSION), location.href).href;
+    marksCorePromise = import(u).catch(function (e) {
+      marksCorePromise = null; /* 网络抖动失败后允许下次重试，不缓存 rejected promise */
+      pageLog("warn", "状态模块加载失败：" + errText(e));
+      throw e;
+    });
+  }
+  return marksCorePromise;
+}
+
+function applyMarkTextDraft(d, m, layout, core) {
+  void core;
+  if (!d.text || typeof d.text !== "object") d.text = {};
+  var t = d.text;
+  t.type = "PLAIN";
+  t.plainText = layout.name;
+  t.width = layout.width;
+  t.height = layout.height;
+  t.style = Object.assign({}, t.style || {}, {
+    padding: 0, fontFamily: "Roboto, sans-serif", fontSize: layout.fontSize, fontWeight: 600,
+    textAlign: "CENTER", textAlignVertical: "MIDDLE",
+    fillColor: layout.color, fillOpacity: layout.opacity,
+    strokeColor: "#000000", strokeOpacity: 0.92, strokeWidth: layout.stroke, lineHeight: 1.05
+  });
+  d.name = "状态：" + layout.name;
+  d.layer = "TEXT";
+  d.locked = true;
+  d.disableHit = true;
+  d.visible = true;
+  d.position = { x: layout.x, y: layout.y };
+  d.attachedTo = String(m.tokenId || d.attachedTo || "");
+  if (!d.metadata || typeof d.metadata !== "object") d.metadata = {};
+  d.metadata[KEY_MARK_ITEM] = Object.assign({}, m, {
+    v: 1, tokenId: String(m.tokenId || d.attachedTo || ""), labelId: String(layout.id || m.labelId || ""),
+    name: layout.name, direction: layout.direction, color: layout.color,
+    size: layout.fontSize, opacity: layout.opacity, stroke: layout.stroke, updatedAt: Date.now()
+  });
+}
+
+async function readMarksConfigSafe(core) {
+  try {
+    var room = {}, scene = {};
+    try { room = (await OBR.room.getMetadata()) || {}; } catch (eR) { room = {}; }
+    try { scene = (await OBR.scene.getMetadata()) || {}; } catch (eS) { scene = {}; }
+    var a = room[KEY_MARKS], b = scene[KEY_MARKS];
+    var at = a && typeof a.updatedAt === "number" ? a.updatedAt : -1;
+    var bt = b && typeof b.updatedAt === "number" ? b.updatedAt : -1;
+    return core.normalizeMarksConfig(bt > at ? b : (a || b));
+  } catch (e) { return core.defaultMarksConfig(); }
+}
+
+var marksSyncBusy = false;
+var marksSyncAgain = false;
+var marksSyncTimer = 0;
+function scheduleMarksSync() {
+  if (marksSyncTimer) return;
+  marksSyncTimer = setTimeout(function () {
+    marksSyncTimer = 0;
+    void syncMarksScene();
+  }, 260);
+}
+
+/** 把已挂的 TEXT item 按最新配置重排；标签被删除/停用或 token 不在了就清掉。 */
+async function syncMarksScene() {
+  if (marksSyncBusy) { marksSyncAgain = true; return; }
+  marksSyncBusy = true;
+  try {
+    var core = await loadMarksCore();
+    var cfg = await readMarksConfigSafe(core);
+    var items = [];
+    try { items = await OBR.scene.items.getItems(); } catch (eItems) { items = []; }
+    var tokens = {};
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it && it.type === "IMAGE" && it.id) tokens[String(it.id)] = it;
+    }
+    var groups = {};
+    for (var j = 0; j < items.length; j++) {
+      var mit = items[j];
+      if (!mit || mit.type !== "TEXT" || !mit.metadata) continue;
+      var mm = mit.metadata[KEY_MARK_ITEM];
+      if (!mm || typeof mm !== "object") continue;
+      var tid = String(mm.tokenId || mit.attachedTo || "");
+      if (!tid) continue;
+      if (!groups[tid]) groups[tid] = [];
+      groups[tid].push(mit);
+    }
+    var remove = [];
+    var updates = [];
+    var labelById = {};
+    for (var li = 0; li < cfg.labels.length; li++) labelById[cfg.labels[li].id] = cfg.labels[li];
+    for (var tokenId in groups) {
+      if (!Object.prototype.hasOwnProperty.call(groups, tokenId)) continue;
+      var token = tokens[tokenId];
+      if (!token) continue;
+      var seenLabel = {};
+      var attachments = [];
+      for (var gi = 0; gi < groups[tokenId].length; gi++) {
+        var one = groups[tokenId][gi];
+        var metaMark = one.metadata[KEY_MARK_ITEM];
+        var lid = String(metaMark.labelId || "");
+        var label = labelById[lid];
+        if (!label || !label.active || seenLabel[lid]) continue;
+        seenLabel[lid] = true;
+        attachments.push({ item: one, label: label });
+      }
+      var ordered = cfg.labels.filter(function (l) { return l.active && seenLabel[l.id]; });
+      var layoutList = core.layoutMarkLabels(token, ordered, cfg);
+      var byLabel = {};
+      for (var oi = 0; oi < ordered.length; oi++) byLabel[ordered[oi].id] = layoutList[oi];
+      for (var ai = 0; ai < attachments.length; ai++) {
+        var at = attachments[ai];
+        var lay = byLabel[at.label.id];
+        if (!lay) continue;
+        updates.push({ id: String(at.item.id), meta: at.item.metadata[KEY_MARK_ITEM], layout: lay });
+      }
+    }
+    var keep = {};
+    for (var ui = 0; ui < updates.length; ui++) keep[updates[ui].id] = true;
+    for (var k = 0; k < items.length; k++) {
+      var del = items[k];
+      if (!del || del.type !== "TEXT" || !del.metadata) continue;
+      var dm = del.metadata[KEY_MARK_ITEM];
+      if (!dm || typeof dm !== "object") continue;
+      if (!keep[String(del.id)]) remove.push(String(del.id));
+    }
+    if (remove.length) {
+      try { await OBR.scene.items.deleteItems(remove); } catch (eDel) { pageLog("warn", "清理失效状态标签失败：" + errText(eDel)); }
+    }
+    if (updates.length) {
+      var byId = {};
+      for (var u = 0; u < updates.length; u++) byId[updates[u].id] = updates[u];
+      try {
+        await OBR.scene.items.updateItems(Object.keys(byId), function (drafts) {
+          for (var di = 0; di < drafts.length; di++) {
+            var d = drafts[di];
+            var up = d && byId[String(d.id)];
+            if (!up) continue;
+            applyMarkTextDraft(d, up.meta, up.layout, core);
+          }
+        });
+      } catch (eUpd) { pageLog("warn", "重排状态标签失败：" + errText(eUpd)); }
+    }
+  } catch (eAll) {
+    pageLog("warn", "同步状态挂载失败：" + errText(eAll));
+  } finally {
+    marksSyncBusy = false;
+    if (marksSyncAgain) { marksSyncAgain = false; scheduleMarksSync(); }
+  }
+}
+
+async function onMarksMenuClick(context) {
+  try {
+    var picked = context && Array.isArray(context.items) ? context.items.filter(function (it) { return it && it.type === "IMAGE" && it.id; }) : [];
+    if (!picked.length) { notify("没有读到选中的图片 token", "WARNING"); return; }
+    var role = "", pid = "";
+    try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
+    try { pid = await OBR.player.getId(); } catch (eId) { pid = ""; }
+    if (role !== "GM") {
+      for (var i = 0; i < picked.length; i++) {
+        if (!pid || !picked[i].createdUserId || picked[i].createdUserId !== pid) {
+          notify("只能给自己创建的 token 挂状态；别人的 token 请让城主操作", "WARNING");
+          return;
+        }
+      }
+    }
+    var ids = picked.map(function (it) { return String(it.id); });
+    var url = URL_MARKS_PICKER + "?tokens=" + encodeURIComponent(ids.join(",")) + "&v=" + encodeURIComponent(PLUGIN_VERSION);
+    var vp = await infoViewport();
+    var size = { width: Math.min(430, Math.max(300, vp.width - 32)), height: Math.min(590, Math.max(360, vp.height - 48)) };
+    var pos = clampInfoPos(Math.round((vp.width - size.width) / 2), Math.round((vp.height - size.height) / 2), size, vp);
+    try { await OBR.popover.close(ID_MARKS_PICKER); } catch (eClose) { /* 忽略 */ }
+    await OBR.popover.open(winPopoverOptions({ id: ID_MARKS_PICKER }, pos, size, url));
+    pageLog("info", "状态选择器已打开 tokens=" + ids.length);
+  } catch (e) {
+    stepFail("打开状态选择器", e);
+  }
+}
+
+/* =====================================================================
+ * v3.0（B7）：一键诊断快照（设置页通过本地广播 CH_DIAG_GET 问，后台回 CH_DIAG_DATA）
+ * ===================================================================== */
+async function buildDiagSnapshot() {
+  var role = "", pid = "";
+  try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
+  try { pid = await OBR.player.getId(); } catch (eId) { pid = ""; }
+  var roomMeta = {}, sceneMeta = {}, sceneItems = [];
+  try { roomMeta = (await OBR.room.getMetadata()) || {}; } catch (eR) { roomMeta = {}; }
+  try { sceneMeta = (await OBR.scene.getMetadata()) || {}; } catch (eS) { sceneMeta = {}; }
+  try { sceneItems = (await OBR.scene.items.getItems()) || []; } catch (eI) { sceneItems = []; }
+  function keysOf(meta, store) {
+    var out = [];
+    for (var k in meta) {
+      if (!Object.prototype.hasOwnProperty.call(meta, k)) continue;
+      var n = 0;
+      try { n = roomByteLen(JSON.stringify(meta[k])); } catch (eN) { n = 0; }
+      out.push({ key: k, store: store, bytes: n });
+    }
+    return out;
+  }
+  var keys = keysOf(roomMeta, "room").concat(keysOf(sceneMeta, "scene"));
+  keys.sort(function (a, b) { return b.bytes - a.bytes; });
+  var entries = initEntriesFromItems(sceneItems);
+  var cb = initCombatNorm(sceneMeta[KEY_COMBAT] || roomMeta[KEY_COMBAT]);
+  var cardsBox = roomMeta[KEY_CARDS];
+  var cardsCount = cardsBox && Array.isArray(cardsBox.cards) ? cardsBox.cards.length : 0;
+  var wins = [];
+  for (var w in winOpen) if (Object.prototype.hasOwnProperty.call(winOpen, w) && winOpen[w]) wins.push(w);
+  return {
+    app: "4eNEXT to Owlbear", version: PLUGIN_VERSION,
+    generatedAt: new Date().toISOString(),
+    userAgent: (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "",
+    role: role, playerId: pid, roomId: initRoomId(),
+    room: {
+      bytes: roomByteLen(JSON.stringify(roomMeta || {})),
+      keys: keys.slice(0, 30), cards: cardsCount,
+      initiativeEntries: entries.length,
+      combat: { phase: cb.phase, round: cb.round, surprise: cb.surprise, activeId: cb.activeId, migratedAt: cb.migratedAt },
+      sceneItems: (sceneItems || []).length
+    },
+    windows: wins,
+    logs: LOG_RING.slice(-LOG_RING_MAX)
+  };
+}
+
+async function onDiagGet(ev) {
+  var d = ev && ev.data !== undefined ? ev.data : ev;
+  var reqId = d && d.reqId ? String(d.reqId) : "";
+  try {
+    var snap = await buildDiagSnapshot();
+    if (reqId) snap.reqId = reqId;
+    await OBR.broadcast.sendMessage(CH_DIAG_DATA, snap, { destination: "LOCAL" });
+  } catch (e) {
+    pageLog("warn", "生成诊断快照失败：" + errText(e));
+  }
+}
+
+/* 4eNEXT to owlbear · background 分段：传送门（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* =====================================================================
  * v2.5.8：传送门（核心）
  *   GM 拖动画圆建门 → 同 tag 互联；玩家拖动自己 token 进门 → 目的地选择 →
@@ -6011,6 +6408,7 @@ async function sendHello(channel, payload) {
   }
 }
 
+/* 4eNEXT to owlbear · background 分段：启动 / 调试钩子（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 10. 启动：工具栏 ×4 / 右键 / 浮动按钮 / 各频道订阅 ---- */
 async function boot() {
   if (booted) return;
@@ -6037,6 +6435,7 @@ async function boot() {
 
   /* v2.5：GM 启动时把旧「房间/场景整份先攻名单」迁到 token metadata + 场景 combat（只做一次）。 */
   await attempt("迁移旧先攻名单到 token metadata（GM）", migrateInitiativeFromLegacy);
+  if (bootStatus.scene) scheduleMarksSync();
   /* v1.9.2：延迟 800ms 自动开骰子记录窗口（别和 1.5s 的静态资源预热抢）。 */
   setTimeout(function () { void maybeAutoOpenDiceHistory(); }, 800);
   setTimeout(function () { void maybeAutoOpenDice(); }, 900);
@@ -6049,6 +6448,7 @@ async function boot() {
       void refreshInitKnownTokens();
       if (ready !== false) {
         void migrateInitiativeFromLegacy();
+        scheduleMarksSync();
         void maybeAutoOpenStrip("进入房间自动显示先攻条");
         setTimeout(function () { void maybeAutoOpenDiceHistory(); }, 800);
         setTimeout(function () { void maybeAutoOpenDice("进入房间自动打开骰子（换场景）"); }, 900);
@@ -6077,6 +6477,8 @@ async function boot() {
     OBR.room.onMetadataChange(function (meta) {
       void meta;
       scheduleRefresh();
+      /* v3.0：状态配置可能被 GM 保存（marks.html）→ 重排已挂的标签。 */
+      scheduleMarksSync();
     });
   });
   await attempt("订阅 scene.onMetadataChange（场景兜底存储）", function () {
@@ -6085,6 +6487,7 @@ async function boot() {
       void meta;
       scheduleRefresh();
       scheduleBars();
+      scheduleMarksSync();
     });
   });
   await attempt("订阅 " + CH_INFO_SIZE + "（速览窗自动高度）", function () {
@@ -6221,6 +6624,23 @@ async function boot() {
   /* v2.5.8：传送门频道 + 拖动进门侦测。 */
   await attempt("订阅 " + CH_OPEN_SETTINGS + "（浮动按钮 → 设置）", function () {
     OBR.broadcast.onMessage(CH_OPEN_SETTINGS, function () { void openWinOrNotify("settings", "右下角设置按钮"); });
+  });
+  await attempt("订阅 " + CH_OPEN_MARKS + "（打开状态配置）", function () {
+    OBR.broadcast.onMessage(CH_OPEN_MARKS, function () { void openWinOrNotify("marks", "状态配置"); });
+  });
+  await attempt("订阅 " + CH_MARKS_CHANGED + "（状态配置变更 → 重排）", function () {
+    OBR.broadcast.onMessage(CH_MARKS_CHANGED, function () { scheduleMarksSync(); });
+  });
+  await attempt("订阅 " + CH_DIAG_GET + "（一键诊断）", function () {
+    OBR.broadcast.onMessage(CH_DIAG_GET, onDiagGet);
+  });
+  await attempt("订阅 " + CH_ROOM_CLEANED + "（旧房间数据已清理）", function () {
+    OBR.broadcast.onMessage(CH_ROOM_CLEANED, function (ev) {
+      var d = ev && ev.data !== undefined ? ev.data : ev;
+      pageLog("info", "房间旧版残留已清理：" + JSON.stringify(d && d.cleared ? d.cleared : []));
+      scheduleRefresh();
+      scheduleBars();
+    });
   });
   await attempt("订阅 " + CH_PORTAL_SAVE + "（传送门编辑保存）", function () {
     OBR.broadcast.onMessage(CH_PORTAL_SAVE, onPortalSave);
@@ -6406,6 +6826,21 @@ if (typeof window !== "undefined") {
       TOOL_PORTAL_PAIR_MODE_ID: TOOL_PORTAL_PAIR_MODE_ID,
       PORTAL_PREVIEW_TAG: PORTAL_PREVIEW_TAG
     }
+  };
+  /* v3.0 调试 / 测试钩子（只读）：状态挂载 + 诊断快照；不会自动执行写盘。 */
+  window.__4eMarks = {
+    version: PLUGIN_VERSION,
+    scheduleMarksSync: scheduleMarksSync,
+    syncMarksScene: syncMarksScene,
+    openMarksPickerFromContext: onMarksMenuClick,
+    readMarksConfigSafe: readMarksConfigSafe,
+    loadMarksCore: loadMarksCore
+  };
+  window.__4eDiag = {
+    version: PLUGIN_VERSION,
+    snapshot: buildDiagSnapshot,
+    logs: function () { return LOG_RING.slice(); },
+    pageLog: pageLog
   };
 }
 
