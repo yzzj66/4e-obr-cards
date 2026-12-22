@@ -651,5 +651,37 @@ if (oldState.atkTemp === 0 && oldState.dmgTemp === 0 && oldState.surgeTemp === 0
   else bad("v2.5.8：编辑窗非 GM 自动关闭缺失");
 }
 
+/* ---- 0.4.4 导出兼容（用户真实卡「费兹 Fitz」）：速览数值锁定 ---- */
+{
+  const fitzPath = path.join(ROOT, "dev", "fixtures", "fitz-0.4.4-export.json");
+  if (!fs.existsSync(fitzPath)) {
+    ok("0.4.4 费兹样例不在仓库（跳过）");
+  } else {
+    const CC = await import(pathToFileURL(path.join(tmp, "assets", "cards-core.js")).href);
+    const fj = JSON.parse(fs.readFileSync(fitzPath, "utf8"));
+    const fch = (fj.pages && fj.pages.character) || fj.character || fj;
+    const packed = CC.packCard(fch);
+    const back = CC.unpackCard(packed);
+    const d = G.deriveGlance(back);
+    const defs = (d.defenses || []).reduce(function (o, x) { o[x.key] = x.value; return o; }, {});
+    const one = (arr) => (arr && arr[0]) || {};
+    const checks = [
+      ["hpMax", d.hpMax, 34], ["hpCur", d.hpCur, 34], ["bloodied", d.bloodied, 17],
+      ["surgeValue", d.surgeValue, 8], ["surgesMax", d.surgesMax, 7],
+      ["initiative", d.initiative, 5], ["speed", d.speed, 6],
+      ["passivePerception", d.passivePerception, 16], ["passiveInsight", d.passiveInsight, 11],
+      ["ac", defs.ac, 21], ["fort", defs.fort, 18], ["ref", defs.ref, 22], ["will", defs.will, 15],
+      ["attack", one(d.attacks).total, 10], ["damage.dice", one(d.damages).dice, "1d8"], ["damage.total", one(d.damages).total, 5]
+    ];
+    const bads = checks.filter(function (x) { return x[1] !== x[2]; });
+    if (!bads.length) ok("0.4.4 费兹 Fitz：HP/先攻/速度/被动/四防/攻击/伤害 全部与实机一致（16 项）");
+    else bad("0.4.4 费兹数值不一致：" + JSON.stringify(bads));
+    const fhtml = G.renderGlanceHTML(back, { mode: "compact", editable: { hp: true, track: true, rest: true }, live: { hp: { cur: d.hpCur, max: d.hpMax, temp: 0, surges: d.surgesMax }, state: null } });
+    if (fhtml.indexOf("34") >= 0 && fhtml.indexOf("1d8") >= 0 && fhtml.indexOf("+10") >= 0 && fhtml.indexOf("21") >= 0)
+      ok("0.4.4 费兹速览：紧凑 HTML 渲染正常（HP/攻击/四防都在）");
+    else bad("0.4.4 费兹速览渲染异常");
+  }
+}
+
 console.log(fail ? "\n" + fail + " 个问题" : "\n全部通过（v1.8.6 速览：动作标签 / 可用总数 / 无专长区块 / 无装备等级 / HP·回复力·临时加值 / 短休 / 索引 ≤350KB）");
 process.exit(fail ? 1 : 0);

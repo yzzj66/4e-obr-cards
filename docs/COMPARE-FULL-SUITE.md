@@ -1,5 +1,7 @@
 # 与 Full Suite（obr-suite v1.3.34）逐项比对
 
+> **时效说明（2026-12 加）**：本报告主体写于 v1.8.0。之后已变化的关键点：骰子历史改为**本机 localStorage（≤100 条，按房间隔离）**、先攻改为**每 token metadata + scene combat（v2.5）**、血条改为**环形 + 四角四防**、速览增加双模式与自动收高、右键先攻菜单不再用 metadata 过滤等。现行口径以 `docs/NOTES.md` 与 `CHANGELOG.md` 为准，本文用于保留与 Full Suite 的逐项设计对比。
+
 > 本文回答用户的要求：「做完后先比对 Full Suite」。
 > 对比对象：**FullPeople/obr-suite v1.3.34**（参考源码 `D:\deepseek\refs\obr-suite-main`）与本插件 **4eNEXT to owlbear v1.8.0**（本仓库）。
 > 方法：逐项读两边源码（下文全部标 `文件:行号`），能离线验证的几何 / 纯函数用 `dev/test-geometry.mjs`、`dev/selftest.mjs` 复跑；本插件侧另有 `dev/test-initiative.mjs` / `test-dice.mjs` / `test-background.mjs` 等历史自测。

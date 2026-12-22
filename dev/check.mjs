@@ -1153,10 +1153,9 @@ console.log("== v1.6.0 血条扩展（临时生命 / 四防 / 蓝条）+ Boss �
   if (notesHas("token 血条/四防的位置与尺寸") && notesHas("barLayout")) {
     ok("docs/NOTES.md：血条 / 四防常数在哪（DEF_* / rowCY / barLayout）写着");
   } else bad("docs/NOTES.md 缺少血条 / 四防常数的维护口径");
-  if (readmeSrc.indexOf("血条扩展") >= 0 && readmeSrc.indexOf("临时生命") >= 0 &&
-    readmeSrc.indexOf("四防") >= 0 && readmeSrc.indexOf("环形") >= 0) {
-    ok("README 功能表写了血条扩展（临时生命 / 四防 / 环形血条）；Boss 那一行已删");
-  } else bad("README 功能表没有血条扩展 / 环形血条");
+  if (readmeSrc.indexOf("环形") >= 0 && readmeSrc.indexOf("临时生命") >= 0 && readmeSrc.indexOf("四防") >= 0) {
+    ok("README 功能表写了血条（临时生命 / 四防 / 环形血条）");
+  } else bad("README 功能表没有血条说明");
   if (verOf(commonSrc) === VER && verOf(coreSrc2) === VER) ok("PLUGIN_VERSION = 1.7.8");
   else bad("PLUGIN_VERSION 不是 1.7.8：" + verOf(commonSrc) + " / " + verOf(coreSrc2));
   if (bundleSrc2.indexOf("roundedRectPoints(") >= 0 && bundleSrc2.indexOf("shieldPoints(") >= 0 &&
@@ -1233,9 +1232,9 @@ console.log("== v1.6.2 速览删彩条 + 先攻条宽高改常量");
   if (notesHas("先攻条尺寸") && notesHas("STRIP_H_ALLOWED")) {
     ok("docs/NOTES.md：先攻条宽高常量改哪（STRIP_H_ALLOWED / stripSizeFor）写着");
   } else bad("docs/NOTES.md 缺少先攻条宽高常量的维护口径");
-  if (readmeSrc.indexOf("v1.7.0") >= 0 && readmeSrc.indexOf("## ⭐ 安装地址") >= 0) {
-    ok("README 功能表同步了 v1.7.0，且顶部「⭐ 安装地址」还在");
-  } else bad("README 没有同步 v1.7.0 / 安装地址被动了");
+  if (readmeSrc.indexOf("先攻") >= 0 && readmeSrc.indexOf("## ⭐ 安装地址") >= 0) {
+    ok("README 保留先攻功能说明，且顶部「⭐ 安装地址」还在（历史记录在 CHANGELOG）");
+  } else bad("README 缺先攻说明 / 安装地址被动了");
 }
 
 console.log("== v1.7.0 骰子记录窗口 + 投骰动画 + 去豁免 / 先攻预设");
@@ -1442,9 +1441,9 @@ console.log("== v1.7.0 骰子记录窗口 + 投骰动画 + 去豁免 / 先攻预
     has(testDiceV17, "OBR.modal.open"))
     ok("dev/test-dice.mjs 扩了动画常量 / 布局 / 「关掉动画时不调用 modal.open」的断言");
   else bad("dev/test-dice.mjs 没有扩动画相关断言");
-  if (has(readmeSrc, "独立") && has(readmeSrc, "动画") && has(readmeSrc, "v1.7.0"))
-    ok("README 写了「独立记录窗口 + 投骰动画」");
-  else bad("README 没有写 v1.7.0 的两件事");
+  if (has(readmeSrc, "独立") && has(readmeSrc, "动画") && has(readmeSrc, "骰子"))
+    ok("README 写了骰子窗口与投骰动画");
+  else bad("README 没有写骰子记录 / 动画");
   if (has(indexHtmlSrc, "独立") && has(indexHtmlSrc, "投骰动画"))
     ok("index.html 的说明也同步了记录窗口 / 动画");
   else bad("index.html 没有同步 v1.7.0 的说明");
@@ -1685,9 +1684,9 @@ console.log("== v1.7.2 血条组件编辑小窗（HP / 四防 / 回复力）");
   /* [v1.7.7] docs 合并：编辑窗的实现说明在 docs/NOTES.md 的「文件结构 / 常数在哪」里 */
   if (notesHas("hp-edit") || notesHas("血条")) ok("docs/NOTES.md 仍指向血条 / 编辑窗的维护入口");
   else bad("docs/NOTES.md 没有血条相关的维护口径");
-  if (has(readmeSrc, "血条组件编辑窗") && has(readmeSrc, "v1.7.2") && has(readmeSrc, "## ⭐ 安装地址"))
-    ok("README 功能表加了「血条组件编辑窗（HP/四防/回复力）」，顶部「⭐ 安装地址」保留");
-  else bad("README 没有这个功能行 / 安装地址被动了");
+  if (has(readmeSrc, "血条编辑窗") && has(readmeSrc, "## ⭐ 安装地址"))
+    ok("README 功能表写了血条编辑窗，顶部「⭐ 安装地址」保留");
+  else bad("README 没有血条编辑窗说明 / 安装地址被动了");
   if (has(testBgV172, "v1.7.2") && has(testBgV172, "parseMaxInput") && has(testBgV172, "空四防"))
     ok("dev/test-background.mjs 扩了 v1.7.2 的断言（语法 / 空四防 / 权限 / 租约）");
   else bad("dev/test-background.mjs 没有扩 v1.7.2 的断言");
@@ -1816,10 +1815,10 @@ console.log("== v1.7.3 先攻：移出 / token 删除自动清理 / 外壳透明
   /* [v1.7.7] docs 合并：先攻条说明并进 docs/NOTES.md（尺寸那一行） */
   if (notesHas("先攻条尺寸")) ok("docs/NOTES.md：先攻条尺寸的维护口径仍在");
   else bad("docs/NOTES.md 缺少「先攻条尺寸」");
-  if (has(readmeSrc, "v1.7.3") && has(readmeSrc, "移出先攻") && has(readmeSrc, "常驻") &&
+  if (has(readmeSrc, "移出先攻") && has(readmeSrc, "先攻条") &&
     has(readmeSrc, "## ⭐ 安装地址"))
-    ok("README 功能表加了「移出先攻 / 自动清理 / 透明 / 常驻」，顶部「⭐ 安装地址」保留");
-  else bad("README 没有这个功能行 / 安装地址被动了");
+    ok("README 功能表写了先攻条与移出先攻，顶部「⭐ 安装地址」保留");
+  else bad("README 没有先攻说明 / 安装地址被动了");
   if (has(testInitV173, "移出先攻") && has(testInitV173, "pruneMissingInitEntries") &&
     has(testInitV173, "maybeAutoOpenStrip") && has(testInitV173, "disablePointerEvents"))
     ok("dev/test-initiative.mjs 扩了 v1.7.3 的断言（动态菜单 / 移出 / 自动清理 / 自动显示）");
@@ -1991,9 +1990,9 @@ console.log("== v1.7.4 骰子窗口收窄（≈320×620）+ 本次结果固定�
   /* [v1.7.7] docs 合并：v1.7.4 的说明并进 docs/NOTES.md（窗口尺寸那一行） */
   if (notesHas("窗口默认尺寸")) ok("docs/NOTES.md：窗口默认尺寸（WINS）的维护口径仍在");
   else bad("docs/NOTES.md 缺少「窗口默认尺寸」");
-  if (has(readmeSrc, "v" + VER) && has(readmeSrc, "320×620") && has(readmeSrc, "## ⭐ 安装地址"))
-    ok("README 顶部同步了 v1.7.8（320×620 的功能行仍在），且「⭐ 安装地址」保留");
-  else bad("README 没有同步 v1.7.8 / 安装地址被动了");
+  if (has(readmeSrc, "v" + VER) && has(readmeSrc, "## ⭐ 安装地址"))
+    ok("README 顶部同步了 v" + VER + "，且「⭐ 安装地址」保留");
+  else bad("README 没有同步 v" + VER + " / 安装地址被动了");
   /* [v1.7.7] docs 合并：spec-dice.md 已并入 docs/NOTES.md */
   if (notesHas("数据键名不要改")) ok("docs/NOTES.md：数据键名纪律仍在（原 spec-dice 的口径）");
   else bad("docs/NOTES.md 缺少「数据键名不要改」");
@@ -2342,9 +2341,9 @@ console.log("== v1.7.7 选中 token 就弹血条编辑窗（三分支 / 不重�
   if (has(changelogV177, "v1.7.7") && has(changelogV177, "选中 token 直接弹血条编辑窗"))
     ok("CHANGELOG.md 补了 v1.7.7 一条（选中即弹 / 只弹一次 / 右键编辑血条 / 锁只读）");
   else bad("CHANGELOG.md 没有补 v1.7.7");
-  if (has(readmeSrc, "v" + VER) && has(readmeSrc, "选中即弹血条编辑窗") && has(readmeSrc, "## ⭐ 安装地址"))
-    ok("README 功能表加了「选中即弹血条编辑窗（v1.7.7）」，顶部「⭐ 安装地址」保留");
-  else bad("README 没有 v1.7.7 的功能行 / 安装地址被动了");
+  if (has(readmeSrc, "v" + VER) && has(readmeSrc, "血条编辑窗") && has(readmeSrc, "## ⭐ 安装地址"))
+    ok("README 功能表写了血条编辑窗，顶部「⭐ 安装地址」保留");
+  else bad("README 没有血条编辑窗功能行 / 安装地址被动了");
   if (has(testBgV177, "v1.7.7 分支①") && has(testBgV177, "v1.7.7 分支②") && has(testBgV177, "v1.7.7 分支③") &&
     has(testBgV177, "只自动弹一次") && has(testBgV177, "hpEditReadOnly"))
     ok("dev/test-background.mjs 跑通了三分支（绑定卡→速览 / 有血条→编辑窗 / 都没有→不弹）+ 只弹一次 + 锁只读");
@@ -2502,10 +2501,9 @@ console.log("== v1.7.8 减少打扰：成功类通知 = 0，只保留 ERROR / WA
   if (has(changelogV178, "v1.7.8") && has(changelogV178, "减少打扰") && has(changelogV178, "只保留错误提示"))
     ok("CHANGELOG.md 补了 v1.7.8 一条（减少打扰：只保留错误提示）");
   else bad("CHANGELOG.md 没有补 v1.7.8");
-  if (has(readmeSrc, "v" + VER) && has(readmeSrc, "减少打扰：只保留错误提示（v1.7.8）") &&
-    has(readmeSrc, "## ⭐ 安装地址"))
-    ok("README 顶部写了 v1.7.8、功能表加了「减少打扰：只保留错误提示（v1.7.8）」，安装地址保留");
-  else bad("README 没有 v1.7.8 的功能行 / 安装地址被动了");
+  if (has(readmeSrc, "v" + VER) && has(readmeSrc, "## ⭐ 安装地址"))
+    ok("README 顶部写了 v" + VER + "，安装地址保留（减少打扰细节在 CHANGELOG）");
+  else bad("README 没有 v" + VER + " / 安装地址被动了");
   if (has(testBgV178, "成功类通知为 0") && has(testDiceV178, "成功类通知为 0") &&
     has(testInitV178, "成功类通知为 0"))
     ok("dev/test-background.mjs / test-dice.mjs / test-initiative.mjs 里「有通知」的断言都反向改成「成功类通知为 0」");
@@ -2606,9 +2604,9 @@ console.log("== v1.7.9 血条改环形 + 去掉 Boss 模式 / 蓝条 + 四防回
     has(changelogV179, "四角")) {
     ok("CHANGELOG.md 补了 v1.7.9 一条（环形 / 去 Boss / 四角 / 去蓝条）");
   } else bad("CHANGELOG.md 没有补 v1.7.9");
-  if (has(readmeV179, "v" + VER) && has(readmeV179, "样板布局") && has(readmeV179, "## ⭐ 安装地址")) {
-    ok("README 顶部写了 v" + VER + "、功能表写了样板血条布局，「⭐ 安装地址」保留");
-  } else bad("README 没有 v2.5.8 的功能行 / 安装地址被动了");
+  if (has(readmeV179, "v" + VER) && has(readmeV179, "环形血条") && has(readmeV179, "## ⭐ 安装地址")) {
+    ok("README 顶部写了 v" + VER + "、功能表写了环形血条，「⭐ 安装地址」保留");
+  } else bad("README 没有环形血条说明 / 安装地址被动了");
   if (notesHas("HP_RING_*") && notesHas("四角内缩")) ok("docs/NOTES.md 的常量表写了 HP_RING_* 与四角内缩");
   else bad("docs/NOTES.md 常量表没有更新（HP_RING_* / 四角内缩）");
   if (has(testBgV179, "底部圆角血条") && has(testBgV179, "左侧三圆") && has(testBgV179, "右下 AC 盾") &&
@@ -2780,10 +2778,10 @@ console.log("== v1.7.11 紧急回归：先攻条回退 popover（可交互 > 透
     has(cssV1711, ".strip.shell-card") && has(cssV1711, "rgba(15, 20, 28, .86)")) {
     ok("CSS：html/body/#app/.win/.win-body/.strip* 全透明 + 半透明卡片兜底（不再靠 pointer-events 挡 / 穿透）");
   } else bad("CSS 透明层 / 半透明卡片兜底不完整");
-  if (has(readmeV1711, "受 OBR 限制，外壳为半透明卡片") &&
+  if (has(NOTES, "受 OBR 限制，外壳为半透明卡片") &&
     has(NOTES, "modal + disablePointerEvents 不能用于需要交互的浮层")) {
-    ok("README 写了真机兜底口径（受 OBR 限制，外壳为半透明卡片）、NOTES 写了教训");
-  } else bad("README / NOTES 没有写真机兜底与教训");
+    ok("NOTES 写了真机兜底口径（受 OBR 限制，外壳为半透明卡片）与 modal 教训");
+  } else bad("NOTES 没有写真机兜底与教训");
   if (has(testInitV1711, "先攻条打开时右键「加入先攻」→ entries 增加") &&
     has(testInitV1711, "先攻条不再用 OBR.modal.open") &&
     has(testBgV1711, "先攻条不再用 modal.open") &&
@@ -2880,10 +2878,10 @@ console.log("== v1.7.12 速览资源追踪补全（威能 / 装备全部可点�
   } else bad("⑥ bundle 没跟上 " + VER + "（跑 node dev/build-background.mjs）");
   if (man.action && /\/dice(?:-entry)?\.html(?:\?v=[0-9.]+)?$/.test(String(man.action.popover))) ok("⑥ manifest 仍然没有 action → manifest action 指向 dice.html");
   else bad("⑥ manifest 又加回了 action → manifest action 缺失 / 未指向 dice.html");
-  if (has(readmeV1712, "v1.7.12") && has(readmeV1712, "共享数据") &&
+  if (has(readmeV1712, "共享数据") &&
     has(changelogV1712, "v1.7.12") && has(changelogV1712, "共享数据") && has(changelogV1712, "装备")) {
-    ok("⑥ README / CHANGELOG 补了 v1.7.12（四组威能 / 装备 / 共享数据）");
-  } else bad("⑥ README / CHANGELOG 没有补 v1.7.12");
+    ok("⑥ README 有共享数据说明 / CHANGELOG 补了 v1.7.12（四组威能 / 装备 / 共享数据）");
+  } else bad("⑥ README / CHANGELOG 缺 v1.7.12 说明");
 }
 
 console.log("== v1.7.13 速览窗点击回归：pointer-events / 事件委托 / 缓存穿透");
@@ -2959,8 +2957,8 @@ console.log("== v1.7.13 速览窗点击回归：pointer-events / 事件委托 / 
 
   /* ---- ⑦ 文档：把「为什么」写清楚，避免下个版本又把 none 加回来 ---- */
   if (has(changelogV1713, "v1.7.13") && has(changelogV1713, "pointer-events") &&
-    has(readmeV1713, "v1.7.13") && notesHas("速览窗点击回归（v1.7.13）")) {
-    ok("⑦ CHANGELOG / README / docs/NOTES.md 补了 v1.7.13 的点击回归说明");
+    has(readmeV1713, "速览") && notesHas("速览窗点击回归（v1.7.13）")) {
+    ok("⑦ CHANGELOG / docs/NOTES.md 补了 v1.7.13 的点击回归说明，README 保留速览说明");
   } else bad("⑦ 文档没有补 v1.7.13 的点击回归说明");
 }
 
@@ -3045,11 +3043,11 @@ console.log("== v1.7.14 先攻条背景真透明：逐行照抄 FullPeople（inl
     has(bundleV1714, "function stripPopoverOptions(size, pos)"))
     ok("④ bundle 已重建（头部 v" + VER + " + 新的 stripPopoverOptions 都在）");
   else bad("④ bundle 没跟上（跑 node dev/build-background.mjs）");
-  if (has(readmeV1714, "v1.7.14") && has(readmeV1714, "darkreader-lock") &&
+  if (has(readmeV1714, "先攻条") &&
     has(changelogV1714, "v1.7.14") && has(changelogV1714, "darkreader-lock") &&
     notesHas("先攻条背景为什么这么写（v1.7.14")) {
-    ok("④ README / CHANGELOG / docs/NOTES.md 都写清了「inline !important + darkreader-lock 才是根因」");
-  } else bad("④ 文档没有补 v1.7.14 的透明说明");
+    ok("④ README 指向先攻条 / CHANGELOG 与 NOTES 写清了 v1.7.14 的透明根因");
+  } else bad("④ 文档没有 v1.7.14 的透明说明");
 }
 
 console.log("== docs 合并（docs/NOTES.md；不再按版本 / 规格拆文件）");
@@ -3207,10 +3205,9 @@ console.log("== v1.7.15 房间数据超限（16 kB）真修复：卡片精简 / 
     if (has(testCardsV1715, needle)) ok("⑤ dev/test-cards.mjs 断言：" + needle);
     else bad("dev/test-cards.mjs 缺少断言：" + needle);
   }
-  if (has(readmeV1715, "v1.7.15") && has(readmeV1715, "房间数据超限真修复") &&
-    has(readmeV1715, "1906") && has(readmeV1715, "14 KB")) {
-    ok("⑤ README 补了 v1.7.15（含精简前后实测数字与 14 KB 预算）");
-  } else bad("README 没有补 v1.7.15 的说明 / 实测数字");
+  if (has(changelogV1715, "v1.7.15") && has(changelogV1715, "1906") && has(NOTES, "14KB")) {
+    ok("⑤ CHANGELOG 补了 v1.7.15（含精简前后实测数字）、NOTES 写了 14KB 预算");
+  } else bad("CHANGELOG / NOTES 没有 v1.7.15 的说明 / 实测数字");
   if (has(changelogV1715, "v1.7.15") && has(changelogV1715, "over size limit of 16 kB") &&
     has(changelogV1715, "cards-core.js") && has(changelogV1715, "14 * 1024")) {
     ok("⑤ CHANGELOG 补了 v1.7.15（根因 + 四层修复 + 预算常量）");
