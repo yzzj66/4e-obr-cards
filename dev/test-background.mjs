@@ -1947,6 +1947,8 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
       position: { x: 100, y: 110 }, width: 100, height: 80, scale: { x: 1, y: 1 }, metadata: {}
     };
     sceneItems.push(markToken);
+    /* OBR getItemBounds 返回的是真实显示 bounds（可能 ≠ token.width*scale）；v3.1.2 的排版必须用它。 */
+    boundsFor[markToken.id] = { min: { x: 50, y: 60 }, max: { x: 150, y: 160 }, center: { x: 100, y: 110 }, width: 100, height: 100 };
     const markItem = {
       id: "v3-mark-item", type: "TEXT", attachedTo: "v3-mark-token", visible: true, locked: true,
       position: { x: 0, y: 0 }, metadata: { [MI]: { v: 1, tokenId: "v3-mark-token", labelId: "stun", name: "旧" } },
@@ -1965,7 +1967,8 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     const marksNow = sceneItems.filter((it) => it && it.metadata && it.metadata[MI] &&
       it.metadata[MI].tokenId === "v3-mark-token");
     const boxNow = marksNow.filter((it) => it.type === "CURVE" && it.metadata[MI].kind === "box")[0];
-    const exp = MarksCore.layoutMarkLabels(markToken, [MarksCore.defaultMarksConfig().labels.filter((l) => l.id === "stun")[0]], MarksCore.defaultMarksConfig())[0];
+    const exp = MarksCore.layoutMarkLabels(Object.assign({}, markToken, { bounds: boundsFor[markToken.id] }),
+      [MarksCore.defaultMarksConfig().labels.filter((l) => l.id === "stun")[0]], MarksCore.defaultMarksConfig())[0];
     if (afterSync && afterSync.text && afterSync.text.plainText === "晕眩" &&
       afterSync.text.style && afterSync.text.style.fillColor === "#f4a261" &&
       afterSync.text.style.fontSize === 14 && afterSync.text.style.fontWeight === 700 &&

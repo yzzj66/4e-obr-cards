@@ -2,6 +2,14 @@
 
 > 这份文件是历史更新记录。安装与使用请看 [README](README.md)。
 
+## [3.1.2] - 2026-12-23
+
+v3.1.2 — 状态块真正贴盾标：右缘与盾标最右齐平、挂满时底边在盾标顶上方 5px
+
+- **根因**：3.1.1 用 `token.width * scale` 取 token 边界；真机里这个值可能与 OBR `getItemBounds` 返回的实际显示 bounds 差 3 倍，导致状态块偏左约 92 个场景单位、同时从 token 顶边往下排而偏低，所以仍压住防御数字。现在 background `syncMarksScene` 与选择器每次 toggle 都取 `OBR.scene.items.getItemBounds([id])` 的真实 bounds，再交给 `layoutMarkLabels`（`token.bounds`，也支持直接传 bounds）。
+- **盾标锚点**：与 HP 条 `barLayout` 同口径（盾宽 = 20% 短边、高 ×1.08、右/下内缩 4%）→ 状态块**右缘 = 盾标最右**，**全部挂满（2 列 × 6 行）时最低框底边 = 盾标顶 - 5px**，块向上长；同行对齐 / 同列中轴 / 两列 / 50% 黑底 / 同色描边全部保留。单个或少量状态同样右齐、底边同基线。
+- **回归**：test-v3 断言真实 bounds vs old token.width（右缘差 92、左缘 392 在防御圆最右 316 右侧）、盾标底边 / 右缘、全挂 6 行顶边、单状态底边；test-background 给假 token 明确设置 bounds。页面预览（真实 marks-core）在恢复可用的内置浏览器里截图核对通过。
+
 ## [3.1.1] - 2026-12-23
 
 v3.1.1 — 状态框靠右让出防御数字、改两列、50% 透明黑底

@@ -2,8 +2,9 @@
 // ---------------------------------------------------------------------------
 // 3.0 的「状态配置」太重且默认方向会把标签撒到四周；3.1 按真机反馈改为：
 //   · 固定的 12 个 4E 状态（不再读写 room metadata 配置、不再有配置页）；
-//   · 全部归到 token **右上角**，最多 2 列；同一行各列顶部对齐、同一列每个标签
-//     都围绕该列的竖直中轴线居中；
+//   · v3.1.2：用 OBR getItemBounds 的真实 bounds，整块锚在 **AC 盾标**上：右缘 = 盾标最右，
+//     全挂时的最低框底边 = 盾标顶上方 5px；最多 2 列、向上长；同一行各列顶部对齐、
+//     同一列每个标签都围绕该列的竖直中轴线居中；
 //   · 每个状态 = 1 个同色圆角框（CURVE，50% 透明黑底）+ 1 个同色文字（TEXT），两者都 attachedTo token。
 //
 // 坐标约定（来自 Owlbear SDK）：CURVE 的 position 是点集中心；TEXT 的 position 是
@@ -34,10 +35,12 @@ export const FIXED_STATUS_LABELS = [
   { id: "prone", name: "倒地", color: "#ffd166" },
   { id: "removed", name: "移除游戏", color: "#d4d4d4" }
 ];
-/** 固定排版参数（像素）。v3.1.1：两列、右上角（让开左侧防御数字）；字号 14 / 框高 22 / 间距 4；框内填 50% 黑底。 */
+/** 固定排版参数（场景单位）。v3.1.2：两列、锚 AC 盾标（右侧=盾标最右，最低处=盾标顶-5）；
+ *  盾标几何与 background 的 barLayout 完全同口径：宽 20% 短边、高 1.08×宽、内缩 4%。 */
 export const MARK_LAYOUT = Object.freeze({
   columns: 2, fontSize: 14, boxHeight: 22, gapX: 4, gapY: 4, margin: 4,
   radius: 7, borderWidth: 1.5, boxFillColor: "#000000", boxFillOpacity: 0.5, boxStrokeOpacity: 1,
+  shieldInset: 0.04, shieldWidth: 0.20, shieldAspect: 1.08, shieldGap: 5,
   textOpacity: 1, zBox: 19990, zText: 20000
 });
 
@@ -162,9 +165,13 @@ export function roundedRectPoints(width, height, radius, segments) {
 }
 
 /**
- * 计算挂在 token 上的状态的固定排版。
- *   · 全部归到 token 右上角（inside：top + margin / right - margin），从左上到右下按
- *     FIXED_STATUS_LABELS 的顺序 rows 填充、最多 2 列；
+ * 计算挂在 token 上的状态的固定排版（v3.1.2）。
+ *   · 锚点 = AC 盾标：bounds 是 OBR getItemBounds 返回的真实 bounds（caller 挂在 token.bounds /
+ *     token.__markBounds 或直接传 bounds）。盾标右 = max.x - 短边*4%，盾标顶 = max.y - 短边*4% - 短边*20%*1.08；
+ *     状态块右缘 = 盾标右，**底边 = 盾标顶 - 5px**；行数多时向上长，而不是从 token 顶边往下排。
+ *   · 用 bounds 而不是 token.width*scale：真机中两者可差 3 倍，旧法会让块偏左、偏低并压住防御数字。
+ *   · 无 bounds 的旧调用兜底：token.position±width*scale/2 的右上角。
+ *   · FIXED_STATUS_LABELS 的顺序 rows 填充、最多 2 列；
  *   · 第 cols 列：列宽 markColumnWidth()，列中心 = blockLeft + c*(colW+gapX)+colW/2；
  *   · 同一行的框顶边对齐；同一列所有文字/框的几何中心都在该列中心的竖直线上。
  * 返回（按固定状态顺序）：
@@ -182,17 +189,42 @@ export function layoutMarkLabels(token, labels, cfg) {
     return { id: d.id, name: d.name, color: d.color };
   });
   if (!list.length) return [];
+  /* v3.1.2：优先使用 OBR getItemBounds 返回的真实 bounds（token.bounds 或 token.__markBounds），
+     也可以直接把 bounds 对象传进来。旧 token.width*scale 仅作没有 bounds 时的兜底。 */
+  const boundsObj = function (o) {
+    if (!isObj(o)) return null;
+    if (isObj(o.center) && (typeof o.width === "number" || typeof o.height === "number")) return o;
+    if (isObj(o.bounds) && isObj(o.bounds.center)) return o.bounds;
+    if (isObj(o.__markBounds) && isObj(o.__markBounds.center)) return o.__markBounds;
+    return null;
+  }(token);
   const pos = token && isObj(token.position) ? token.position : {};
   const sc = token && isObj(token.scale) ? token.scale : {};
-  const cx = num(pos.x, 0), cy = num(pos.y, 0);
-  const tw = Math.max(1, Math.abs(num(token && token.width, 100) * num(sc.x, 1)));
-  const th = Math.max(1, Math.abs(num(token && token.height, 100) * num(sc.y, 1)));
+  const bc = boundsObj && isObj(boundsObj.center) ? boundsObj.center : null;
+  const cx = bc ? num(bc.x, 0) : num(pos.x, 0);
+  const cy = bc ? num(bc.y, 0) : num(pos.y, 0);
+  const bw = boundsObj ? Math.abs(num(boundsObj.width, 0)) : 0;
+  const bh = boundsObj ? Math.abs(num(boundsObj.height, 0)) : 0;
+  const tw = bw > 0 ? bw : Math.max(1, Math.abs(num(token && token.width, 100) * num(sc.x, 1)));
+  const th = bh > 0 ? bh : Math.max(1, Math.abs(num(token && token.height, 100) * num(sc.y, 1)));
   const S = MARK_LAYOUT;
   const colW = markColumnWidth();
   const cols = Math.max(1, Math.min(S.columns, list.length));
   const blockW = cols * colW + (cols - 1) * S.gapX;
-  const right = cx + tw / 2 - S.margin;
-  const top = cy - th / 2 + S.margin;
+  const rows = Math.ceil(list.length / cols);
+  const blockH = rows * S.boxHeight + (rows - 1) * S.gapY;
+  const short = Math.min(tw, th);
+  let right, top;
+  if (boundsObj) {
+    const inset = short * S.shieldInset;
+    const shieldH = short * S.shieldWidth * S.shieldAspect;
+    right = cx + tw / 2 - inset;
+    const shieldTop = cy + th / 2 - inset - shieldH;
+    top = shieldTop - S.shieldGap - blockH; /* 底边 = 盾标顶 -5，框从底边向上长 */
+  } else {
+    right = cx + tw / 2 - S.margin;
+    top = cy - th / 2 + S.margin;
+  }
   const left = right - blockW;
   const out = [];
   for (let i = 0; i < list.length; i++) {

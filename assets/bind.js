@@ -4,7 +4,7 @@
 import OBR from "../vendor/obr-sdk.js";
 import { NS, getCards, getItemBinding, bindToken, notify, esc, onReady, mayManageOwnedItem } from "./common.js";
 import { cardMeta } from "./glance.js";
-import { addEntry, entryFromItem, readInitiative, writeInitiative } from "./initiative.js?v=3.1.1";
+import { addEntry, entryFromItem, readInitiative, writeInitiative } from "./initiative.js?v=3.1.2";
 import {
   UNBIND_CONFIRM_LABEL, UNBIND_CONFIRM_MS, UNBIND_LABEL,
   addTokenToInitiative, createUnbindConfirm, filterBindCards

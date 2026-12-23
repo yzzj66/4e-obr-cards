@@ -39,11 +39,22 @@ console.log("== 3.1 状态固定表：12 个 4E 状态（不再可配置）");
   else bad("activeMarkLabels 仍受旧配置影响");
 }
 
-console.log("== 3.1.1 右上角两列：靠右让出防御数值 / 顶边对齐 / 列中轴对称 / 文字左上角 / 50% 黑底");
+console.log("== 3.1.2 状态块锚定盾标：右侧=盾标最右 / 全挂最低处=盾标顶上方5px / 两列 / 50% 黑底");
 {
   const cfg = M.defaultMarksConfig();
-  const token = { id: "tok", type: "IMAGE", position: { x: 400, y: 300 }, width: 200, height: 200, scale: { x: 1, y: 1 } };
-  const names = M.FIXED_STATUS_LABELS.map((l) => l.name);
+  const S = M.MARK_LAYOUT;
+  /* 真机里 token.width*scale 可能只有实际 bounds 的 1/3（截图里的错位根因）；这里故意让 token.width=100，
+     bounds 才是真实的 300。layoutMarkLabels 必须用 getItemBounds 的 bounds。 */
+  const bounds = { center: { x: 400, y: 300 }, width: 300, height: 300, min: { x: 250, y: 150 }, max: { x: 550, y: 450 } };
+  const token = { id: "tok", type: "IMAGE", position: { x: 400, y: 300 }, width: 100, height: 100, scale: { x: 1, y: 1 }, bounds };
+  const short = 300;
+  const inset = short * S.shieldInset;
+  const shieldW = short * S.shieldWidth;
+  const shieldH = shieldW * S.shieldAspect;
+  const shieldRight = 550 - inset;
+  const shieldTop = 450 - inset - shieldH;
+  const bottomWant = shieldTop - S.shieldGap;
+  const blockH = (n) => Math.ceil(n / 2) * S.boxHeight + (Math.ceil(n / 2) - 1) * S.gapY;
   const four = cfg.labels.slice(0, 4);
   const L = M.layoutMarkLabels(token, four, cfg);
   const by = Object.fromEntries(L.map((x) => [x.name, x]));
@@ -58,36 +69,50 @@ console.log("== 3.1.1 右上角两列：靠右让出防御数值 / 顶边对齐 
     ok("TEXT 坐标 = 框中心向左上偏移半个框（中轴线居中、不再偏半格）");
   else bad("文字左上角坐标算错：" + JSON.stringify(L[0]));
   const maxRight = Math.max(...L.map((x) => x.x + x.width / 2));
-  const top = Math.min(...L.map((x) => x.y - x.height / 2));
-  if (near(maxRight, 400 + 100 - M.MARK_LAYOUT.margin) && near(top, 300 - 100 + M.MARK_LAYOUT.margin))
-    ok("整块锚在 token 右上角（右缘 / 上缘仅留 " + M.MARK_LAYOUT.margin + "px 内边距）");
-  else bad("未锚在右上角：" + JSON.stringify({ maxRight, top }));
-  if (L.every((x) => x.x + x.width / 2 <= 400 + 100 - M.MARK_LAYOUT.margin + 0.01 && x.y - x.height / 2 >= 200 + M.MARK_LAYOUT.margin - 0.01))
-    ok("所有框都在 token 右上角内部（不越回左侧/上方方向标签）");
-  else bad("有框仍在别的方向");
+  const bottom = Math.max(...L.map((x) => x.y + x.height / 2));
+  if (near(maxRight, shieldRight) && near(bottom, bottomWant))
+    ok("锚点用真实 bounds 的盾标：右缘 = 盾标最右（" + shieldRight + "），底边 = 盾标顶上方 " + S.shieldGap + "px（" + bottomWant.toFixed(1) + "）");
+  else bad("未按盾标锚定：" + JSON.stringify({ maxRight, bottom, shieldRight, bottomWant }));
+  const oldWrongRight = 400 + 100 / 2 - S.margin;
+  if (!near(maxRight, oldWrongRight))
+    ok("不再用 token.width*scale 的旧锚点（旧右缘 " + oldWrongRight + "，差 " + Math.round(shieldRight - oldWrongRight) + "px）— 这正是截图里既偏左又偏低的原因");
+  else bad("仍在使用 token.width 的旧锚点");
+  const blockLeft = Math.min(...L.map((x) => x.x - x.width / 2));
+  const defRight = 250 + short * 0.06 + short * 0.16;
+  if (blockLeft >= defRight + 5)
+    ok("状态块左缘 " + blockLeft.toFixed(1) + " 在防御圆最右 " + defRight.toFixed(1) + " 右侧（+5px 以上），不再压住 21/19/17 防御数字");
+  else bad("状态块仍压着防御圆：" + JSON.stringify({ blockLeft, defRight }));
+  if (L.every((x) => x.x + x.width / 2 <= 550 && x.y - x.height / 2 >= 150))
+    ok("所有框仍在 token bounds 内");
+  else bad("有框超出 token bounds");
   const twelve = M.layoutMarkLabels(token, cfg.labels, cfg);
   const cols = [0, 1].map((c) => twelve.filter((x) => x.columnIndex === c));
   if (M.MARK_LAYOUT.columns === 2 && twelve.length === 12 && cols.every((a) => a.length === 6) &&
     cols.every((a) => a.every((x) => near(x.x, a[0].x) && near(x.width, a[0].width))) &&
     [0, 2, 4, 6, 8, 10].every((r) => near(twelve[r].y, twelve[r + 1].y)) &&
     [2, 4, 6, 8, 10].every((r) => twelve[r].y > twelve[r - 2].y))
-    ok("12 个状态：2 列 × 6 行（垂直空间够）；每列所有框同宽、同一条中轴线；每行顶部对齐");
+    ok("12 个状态：2 列 × 6 行；每列所有框同宽、同一条中轴线；每行顶部对齐");
   else bad("12 状态两列布局不整齐：" + JSON.stringify(twelve.map((x) => [x.columnIndex, x.rowIndex, x.x, x.y])));
+  if (near(Math.max(...twelve.map((x) => x.x + x.width / 2)), shieldRight) &&
+    near(Math.max(...twelve.map((x) => x.y + x.height / 2)), bottomWant) &&
+    near(Math.min(...twelve.map((x) => x.y - x.height / 2)), bottomWant - blockH(12)))
+    ok("全挂时整块 6 行向上长：最低框底 = 盾标顶 -5px，顶边 = " + (bottomWant - blockH(12)).toFixed(1) + "（不再从 token 顶边往下排）");
+  else bad("全挂块没有从盾标向上排：" + JSON.stringify(twelve.map((x) => [x.x, x.y])));
   if (twelve.every((x) => x.columns === 2) && twelve.every((x) => x.radius > 0 && x.width > x.fontSize * 2))
     ok("每个状态带固定圆角半径 / 同宽框（COL " + M.markColumnWidth() + "px）");
   else bad("圆角框参数缺失");
   const blockW = 2 * M.markColumnWidth() + M.MARK_LAYOUT.gapX;
-  const leftX = Math.min(...twelve.map((x) => x.x - x.width / 2));
-  if (near(leftX, 400 + 100 - M.MARK_LAYOUT.margin - blockW) && blockW <= 221 - 67)
-    ok("两列总宽 " + blockW + "px（原三列 221px）→ 左缘右移 71px；整块仍贴 token 右缘，让出左侧防御数字");
-  else bad("两列靠右位置不对：" + JSON.stringify({ leftX, blockW }));
+  if (near(Math.min(...twelve.map((x) => x.x - x.width / 2)), shieldRight - blockW))
+    ok("两列总宽 " + blockW + "px；右缘与盾标最右齐平，左缘 = 盾标右 - " + blockW + "px");
+  else bad("两列贴盾标位置不对：" + JSON.stringify({ blockW }));
   if (twelve.every((x) => x.boxFillColor === "#000000" && x.boxFillOpacity === 0.5 && x.boxStrokeOpacity === 1))
     ok("状态框底 = 50% 不透明度黑底（#000000 / 0.5），保留同色描边与文字");
   else bad("状态框黑底/透明度不对：" + JSON.stringify(twelve[0]));
   const one = M.layoutMarkLabels(token, [cfg.labels[0]], cfg);
-  if (one.length === 1 && near(one[0].x + one[0].width / 2, 400 + 100 - M.MARK_LAYOUT.margin))
-    ok("只有 1 个状态时仍贴右上角（只占 1 列，不悬在左侧）");
-  else bad("单个状态没有贴右上角：" + JSON.stringify(one));
+  if (one.length === 1 && near(one[0].x + one[0].width / 2, shieldRight) &&
+    near(one[0].y + one[0].height / 2, bottomWant))
+    ok("只有 1 个状态时右缘仍与盾标最右齐平、底边同一基线（向上少占几行）");
+  else bad("单个状态没有贴盾标：" + JSON.stringify(one));
   const pts = M.roundedRectPoints(70, 22, 7, 24);
   if (pts.length >= 20 && pts.every((p) => p.x >= -35 - 0.01 && p.x <= 35 + 0.01 && p.y >= -11 - 0.01 && p.y <= 11 + 0.01) &&
     Math.min(...pts.map((p) => p.y)) < 0)
@@ -95,8 +120,16 @@ console.log("== 3.1.1 右上角两列：靠右让出防御数值 / 顶边对齐 
   else bad("圆角矩形点集不对：" + pts.length);
   const noDir = M.layoutMarkLabels(token, cfg.labels.map((l) => ({ ...l, dir: "left" })), cfg);
   if (noDir.every((x, i) => near(x.x, twelve[i].x) && near(x.y, twelve[i].y)))
-    ok("旧 dir 字段不再影响排版（所有状态统一右上角）");
+    ok("旧 dir 字段不再影响排版（所有状态统一盾标右上方）");
   else bad("旧方向仍在影响布局");
+  const rawBounds = M.layoutMarkLabels(bounds, four, cfg);
+  if (rawBounds.every((x, i) => near(x.x, L[i].x) && near(x.y, L[i].y)))
+    ok("layoutMarkLabels 也直接接受 getItemBounds 返回的 bounds 对象");
+  else bad("直接传 bounds 与 token.bounds 结果不一致");
+  const noBounds = M.layoutMarkLabels({ position: { x: 400, y: 300 }, width: 100, height: 100, scale: { x: 1, y: 1 } }, four, cfg);
+  if (noBounds.length === 4 && near(noBounds[1].x + noBounds[1].width / 2, oldWrongRight))
+    ok("没有 bounds 的旧调用仍有 top-right 兜底（可测 / 兼容），真实页面现在会传 bounds");
+  else bad("无 bounds 兜底坏了");
 }
 
 console.log("== 3.1 已挂集合：同时识别 3.0 旧 TEXT 和 3.1 的框 + 文字");
@@ -165,6 +198,15 @@ console.log("== 3.1 接线：嵌入右键菜单 / 无配置页 / 固定状态选
     bg.includes("layout.textX") && bg.includes("roundedRectPoints"))
     ok("后台 syncMarksScene：补圆角框 / 保留旧文字 / 重排固定两列 / TEXT 用左上角坐标");
   else bad("后台状态同步 / 迁移缺少新逻辑");
+  if (bg.includes('getItemBounds([String(tokenId)])') && bg.includes("Object.assign({}, token, { bounds: markBounds })") &&
+    picker.includes("getItemBounds([String(t.id)])") && picker.includes("getItemBounds([tid])") &&
+    picker.includes("Object.assign({}, token, { bounds: markBounds })"))
+    ok("v3.1.2：background sync + picker 增删都取 OBR getItemBounds 真实 bounds（不再用 token.width*scale 当边界）");
+  else bad("v3.1.2 的真实 bounds 取用没有接进 background / picker");
+  if (M.MARK_LAYOUT.shieldInset === 0.04 && M.MARK_LAYOUT.shieldWidth === 0.20 &&
+    M.MARK_LAYOUT.shieldAspect === 1.08 && M.MARK_LAYOUT.shieldGap === 5)
+    ok("v3.1.2 盾标锚点常数：内缩 4% / 宽 20% / 高 ×1.08 / 顶上方 5px（与 barLayout 同口径）");
+  else bad("盾标锚点常数不对");
   if (bg.includes("fillColor: layout.boxFillColor") && bg.includes(".fillColor(layout.boxFillColor)") &&
     picker.includes(".fillColor(layout.boxFillColor)") && picker.includes("fillColor: layout.boxFillColor") &&
     read("assets/background.core.js").includes("fillColor: layout.boxFillColor") &&

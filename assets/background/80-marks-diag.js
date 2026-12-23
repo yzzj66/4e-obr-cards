@@ -173,7 +173,12 @@ async function syncMarksScene() {
         if (known[glid]) attached[glid] = true;
       }
       var ordered = core.labelsForAttached(cfg, Object.keys(attached));
-      var layouts = core.layoutMarkLabels(token, ordered, cfg);
+      /* v3.1.2：必须用 OBR getItemBounds 的真实 bounds（token.width*scale 在真机上可能只有 1/3 大，
+       * 旧法导致状态块既偏左又偏低、压住左侧防御数字）。拿不到 bounds 时才退回 token 自身。 */
+      var markBounds = null;
+      try { markBounds = await OBR.scene.items.getItemBounds([String(tokenId)]); } catch (eBounds) { markBounds = null; }
+      var layoutToken = (markBounds && markBounds.center) ? Object.assign({}, token, { bounds: markBounds }) : token;
+      var layouts = core.layoutMarkLabels(layoutToken, ordered, cfg);
       var layById = {};
       for (var oi = 0; oi < ordered.length; oi++) layById[ordered[oi].id] = layouts[oi];
       var picked = {};

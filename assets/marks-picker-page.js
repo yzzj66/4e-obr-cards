@@ -5,7 +5,7 @@ import OBR, { buildCurve, buildText } from "../vendor/obr-sdk.js";
 import { CH_MARKS_CHANGED, KEY_MARK_ITEM, PLUGIN_VERSION, esc, notify, onReady } from "./common.js";
 import {
   MARK_ITEM_VERSION, attachedMarkIds, defaultMarksConfig, layoutMarkLabels, roundedRectPoints
-} from "./marks-core.js?v=3.1.1";
+} from "./marks-core.js?v=3.1.2";
 
 const params = new URLSearchParams(location.search);
 const EMBED = /^(1|true)$/i.test(String(params.get("contextmenu") || ""));
@@ -64,6 +64,11 @@ async function loadAll() {
     const box = {};
     for (const id of attachedMarkIds(allItems, String(t.id))) box[id] = true;
     attached[String(t.id)] = box;
+    /* v3.1.2：排版的真实 bounds（与 background 同口径）；token.width*scale 不可靠。 */
+    try {
+      const b = await OBR.scene.items.getItemBounds([String(t.id)]);
+      if (b && b.center) t.__markBounds = b;
+    } catch (eBounds) { /* 拿不到就退回旧兜底 */ }
   }
 }
 
@@ -225,7 +230,11 @@ async function toggle(labelId) {
       if (removeAll) delete ids[labelId];
       else ids[labelId] = true;
       const labels = config.labels.filter(function (l) { return ids[l.id]; });
-      const layouts = layoutMarkLabels(token, labels, config);
+      let markBounds = null;
+      try { markBounds = await OBR.scene.items.getItemBounds([tid]); } catch (eBounds) { markBounds = null; }
+      if (!markBounds || !markBounds.center) markBounds = token.__markBounds || null;
+      const layoutToken = markBounds ? Object.assign({}, token, { bounds: markBounds }) : token;
+      const layouts = layoutMarkLabels(layoutToken, labels, config);
       const layoutBy = {};
       for (let i = 0; i < labels.length; i++) layoutBy[labels[i].id] = layouts[i];
       const existing = byTL[tid] || {};
