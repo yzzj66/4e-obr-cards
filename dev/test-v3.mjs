@@ -1,4 +1,4 @@
-// 3.1 状态挂载纯逻辑自测：固定 12 状态 / 右上角三列排版 / 圆角框 / 嵌入菜单静态接线。
+// 3.1.1 状态挂载纯逻辑自测：固定 12 状态 / 右上角两列排版 / 圆角框 + 50% 黑底 / 嵌入菜单静态接线。
 // 不启动浏览器、不依赖 OBR；node dev/test-v3.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -39,7 +39,7 @@ console.log("== 3.1 状态固定表：12 个 4E 状态（不再可配置）");
   else bad("activeMarkLabels 仍受旧配置影响");
 }
 
-console.log("== 3.1 右上角三列：顶边对齐 / 列中轴对称 / 文字坐标取左上角");
+console.log("== 3.1.1 右上角两列：靠右让出防御数值 / 顶边对齐 / 列中轴对称 / 文字左上角 / 50% 黑底");
 {
   const cfg = M.defaultMarksConfig();
   const token = { id: "tok", type: "IMAGE", position: { x: 400, y: 300 }, width: 200, height: 200, scale: { x: 1, y: 1 } };
@@ -47,12 +47,12 @@ console.log("== 3.1 右上角三列：顶边对齐 / 列中轴对称 / 文字坐
   const four = cfg.labels.slice(0, 4);
   const L = M.layoutMarkLabels(token, four, cfg);
   const by = Object.fromEntries(L.map((x) => [x.name, x]));
-  if (L.length === 4 && near(by["目盲"].y, by["晕眩"].y) && near(by["目盲"].y, by["耳聋"].y) &&
-    by["被支配"].y > by["目盲"].y && near(by["目盲"].x, by["被支配"].x))
-    ok("4 个状态：第一行 3 列顶边对齐；第 4 个换到下一行第 1 列并沿用列中心");
+  if (L.length === 4 && near(by["目盲"].y, by["晕眩"].y) && near(by["耳聋"].y, by["被支配"].y) &&
+    by["耳聋"].y > by["目盲"].y && near(by["目盲"].x, by["耳聋"].x) && near(by["晕眩"].x, by["被支配"].x))
+    ok("4 个状态：两列 → 第 1 行目盲/晕眩，第 2 行耳聋/被支配；每行顶边对齐、两列中心各自延续");
   else bad("多行/列布局不对：" + JSON.stringify(L.map((x) => [x.name, x.x, x.y])));
-  if (by["目盲"].x < by["晕眩"].x && by["晕眩"].x < by["耳聋"].x)
-    ok("同行从左到右按固定状态顺序排 3 列");
+  if (by["目盲"].x < by["晕眩"].x && near(by["晕眩"].x - by["目盲"].x, M.markColumnWidth() + M.MARK_LAYOUT.gapX))
+    ok("两列：每行从左到右按固定状态顺序排，列间距 " + M.MARK_LAYOUT.gapX + "px");
   else bad("列顺序不对：" + JSON.stringify(L.map((x) => x.x)));
   if (L.every((x) => near(x.textX, x.x - x.width / 2) && near(x.textY, x.y - x.height / 2)))
     ok("TEXT 坐标 = 框中心向左上偏移半个框（中轴线居中、不再偏半格）");
@@ -66,15 +66,24 @@ console.log("== 3.1 右上角三列：顶边对齐 / 列中轴对称 / 文字坐
     ok("所有框都在 token 右上角内部（不越回左侧/上方方向标签）");
   else bad("有框仍在别的方向");
   const twelve = M.layoutMarkLabels(token, cfg.labels, cfg);
-  const cols = [0, 1, 2].map((c) => twelve.filter((x) => x.columnIndex === c));
-  if (twelve.length === 12 && cols.every((a) => a.length === 4) &&
+  const cols = [0, 1].map((c) => twelve.filter((x) => x.columnIndex === c));
+  if (M.MARK_LAYOUT.columns === 2 && twelve.length === 12 && cols.every((a) => a.length === 6) &&
     cols.every((a) => a.every((x) => near(x.x, a[0].x) && near(x.width, a[0].width))) &&
-    [0, 1, 2].every((r) => near(twelve[r].y, twelve[0].y)))
-    ok("12 个状态：3 列 × 4 行；每列所有框同宽、同一条中轴线；每行顶部对齐");
-  else bad("12 状态三列布局不整齐：" + JSON.stringify(twelve.map((x) => [x.columnIndex, x.rowIndex, x.x, x.y])));
-  if (twelve.every((x) => x.columns === 3) && twelve.every((x) => x.radius > 0 && x.width > x.fontSize * 2))
+    [0, 2, 4, 6, 8, 10].every((r) => near(twelve[r].y, twelve[r + 1].y)) &&
+    [2, 4, 6, 8, 10].every((r) => twelve[r].y > twelve[r - 2].y))
+    ok("12 个状态：2 列 × 6 行（垂直空间够）；每列所有框同宽、同一条中轴线；每行顶部对齐");
+  else bad("12 状态两列布局不整齐：" + JSON.stringify(twelve.map((x) => [x.columnIndex, x.rowIndex, x.x, x.y])));
+  if (twelve.every((x) => x.columns === 2) && twelve.every((x) => x.radius > 0 && x.width > x.fontSize * 2))
     ok("每个状态带固定圆角半径 / 同宽框（COL " + M.markColumnWidth() + "px）");
   else bad("圆角框参数缺失");
+  const blockW = 2 * M.markColumnWidth() + M.MARK_LAYOUT.gapX;
+  const leftX = Math.min(...twelve.map((x) => x.x - x.width / 2));
+  if (near(leftX, 400 + 100 - M.MARK_LAYOUT.margin - blockW) && blockW <= 221 - 67)
+    ok("两列总宽 " + blockW + "px（原三列 221px）→ 左缘右移 71px；整块仍贴 token 右缘，让出左侧防御数字");
+  else bad("两列靠右位置不对：" + JSON.stringify({ leftX, blockW }));
+  if (twelve.every((x) => x.boxFillColor === "#000000" && x.boxFillOpacity === 0.5 && x.boxStrokeOpacity === 1))
+    ok("状态框底 = 50% 不透明度黑底（#000000 / 0.5），保留同色描边与文字");
+  else bad("状态框黑底/透明度不对：" + JSON.stringify(twelve[0]));
   const one = M.layoutMarkLabels(token, [cfg.labels[0]], cfg);
   if (one.length === 1 && near(one[0].x + one[0].width / 2, 400 + 100 - M.MARK_LAYOUT.margin))
     ok("只有 1 个状态时仍贴右上角（只占 1 列，不悬在左侧）");
@@ -154,8 +163,14 @@ console.log("== 3.1 接线：嵌入右键菜单 / 无配置页 / 固定状态选
   else bad("后台仍有 marks 配置窗注册");
   if (bg.includes("syncMarksScene") && bg.includes("buildMarkBoxItem") && bg.includes("kind: \"box\"") &&
     bg.includes("layout.textX") && bg.includes("roundedRectPoints"))
-    ok("后台 syncMarksScene：补圆角框 / 保留旧文字 / 重排固定三列 / TEXT 用左上角坐标");
+    ok("后台 syncMarksScene：补圆角框 / 保留旧文字 / 重排固定两列 / TEXT 用左上角坐标");
   else bad("后台状态同步 / 迁移缺少新逻辑");
+  if (bg.includes("fillColor: layout.boxFillColor") && bg.includes(".fillColor(layout.boxFillColor)") &&
+    picker.includes(".fillColor(layout.boxFillColor)") && picker.includes("fillColor: layout.boxFillColor") &&
+    read("assets/background.core.js").includes("fillColor: layout.boxFillColor") &&
+    read("assets/background.core.js").includes(".fillColor(layout.boxFillColor)"))
+    ok("后台重排 + 选择器增删都写 50% 黑底（layout.boxFillColor / boxFillOpacity，旧框会被 sync 改色）");
+  else bad("v3.1.1 黑底样式没有接到 selector / background 两处现有框更新");
   if (bg.includes("v3.1") && bg.includes("marksCorePromise = import(u)") && common.includes("KEY_MARK_ITEM"))
     ok("状态后台与 common 常量对齐");
   else bad("状态模块加载 / 常量接线缺失");

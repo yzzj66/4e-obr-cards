@@ -1938,7 +1938,7 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     } else ok("Boss 锁：locked → 非城主只读（藏保存 + 提示「已锁定」）、城主照常能改；页面真的接了这条判定");
   }
 
-  /* ---- v3.1：状态挂载 syncMarksScene（固定 12 状态 / 右上角三列 / 旧 TEXT 补圆角框） ---- */
+  /* ---- v3.1.1：状态挂载 syncMarksScene（固定 12 状态 / 右上角两列 / 50% 黑底 / 旧 TEXT 补圆角框） ---- */
   if (BG.syncMarksScene) {
     const MK = "com.4enext-owlbear/marks";
     const MI = "com.4enext-owlbear/mark";
@@ -1981,15 +1981,24 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     if (boxNow && boxNow.attachedTo === "v3-mark-token" && boxNow.layer === "TEXT" &&
       boxNow.disableHit === true && boxNow.locked === true && boxNow.metadata[MI].labelId === "stun" &&
       Math.abs(boxNow.position.x - exp.x) < 0.01 && Math.abs(boxNow.position.y - exp.y) < 0.01 &&
+      boxNow.fillColor === "#000000" && boxNow.fillOpacity === 0.5 && boxNow.strokeColor === "#f4a261" &&
       Array.isArray(boxNow.points) && boxNow.points.length >= 20 && marksNow.length === 2) {
-      ok("v3.1：旧 TEXT 自动补上 CURVE 圆角框（中心 = 框 x,y；含圆角点集 + 同色 metadata；共 2 件不重复）");
+      ok("v3.1.1：旧 TEXT 自动补上 CURVE 圆角框（中心 = 框 x,y；50% 黑底 #000000 / 0.5；同色描边；共 2 件不重复）");
     } else {
       bad("v3.1：没有给旧状态补上圆角框 / 坐标不对：" + JSON.stringify({ boxNow, marksNow: marksNow.length }));
     }
+    /* 模拟 v3.1.0 已经做好的彩色底框：下一次 sync 必须把旧框的 style 也改成黑底 50%。 */
+    if (boxNow) boxNow.style = Object.assign({}, boxNow.style || {}, {
+      fillColor: "#f4a261", fillOpacity: 0.22, strokeColor: "#f4a261", strokeOpacity: 1, strokeWidth: 1.5
+    });
     await BG.syncMarksScene();
     const again = sceneItems.filter((it) => it && it.metadata && it.metadata[MI] && it.metadata[MI].tokenId === "v3-mark-token");
-    if (again.length === 2 && again.some((it) => it.id === "v3-mark-item")) ok("v3.1：syncMarksScene 幂等（第二次不再重复加框）");
-    else bad("v3.1：重复 sync 产生了重复件：" + again.length);
+    const boxAgain = again.filter((it) => it.type === "CURVE" && it.metadata[MI].kind === "box")[0];
+    if (again.length === 2 && again.some((it) => it.id === "v3-mark-item") && boxAgain &&
+      boxAgain.style && boxAgain.style.fillColor === "#000000" && boxAgain.style.fillOpacity === 0.5 &&
+      boxAgain.style.strokeColor === "#f4a261")
+      ok("v3.1.1：sync 幂等（不重复加框）并把 v3.1.0 旧彩底框改成 50% 黑底、保留同色描边");
+    else bad("v3.1.1：旧框没有改黑底 / 重复 sync 产生了重复件：" + JSON.stringify({ n: again.length, boxAgain }));
     /* token 不在了 → 文字和圆角框一起清理。 */
     sceneItems = sceneItems.filter((it) => it.id !== "v3-mark-token");
     await BG.syncMarksScene();
@@ -1998,7 +2007,7 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     else bad("v3.1：token 删除后状态 TEXT 或 圆角框 还在");
     delete roomMeta[MK];
     sceneItems = sceneItems.filter((it) => it.id !== "v3-mark-item");
-  } else bad("v3.1：background 没暴露 syncMarksScene 测试钩子");
+  } else bad("v3.1.1：background 没暴露 syncMarksScene 测试钩子");
 
   /* ---- v3.0：诊断快照（日志环形缓冲 + 角色/房间/窗口信息） ---- */
   if (BG.buildDiagSnapshot) {

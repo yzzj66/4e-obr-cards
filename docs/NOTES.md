@@ -40,7 +40,7 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 | 骰子动画手感 | `assets/dice-core.js` 的 `FX_*` 时间/尺寸常数 + `assets/ui.css` 末尾 `@keyframes fx-*` |
 | 窗口默认尺寸 | `assets/background/20-windows.js` 的 `WINS` 表（各 popover 的默认宽高/注册；v3.1 已无 marks 配置窗） |
 | 速览布局/掩码 | `assets/glance.js`（`renderGlanceHTML` / `deriveGlance`）、`assets/glance.css`、`assets/info.js`（自动高度、窗口模式、掩码开关） |
-| 状态挂载 | `assets/marks-core.js`（固定 12 状态 / 右上角三列布局 / 圆角矩形点集）、`assets/marks-picker-page.js` + `marks-picker.html`（嵌在右键菜单里的选择器）、`assets/marks.css`；后台同步 / 旧 TEXT 补框在 `assets/background/80-marks-diag.js` 的 `syncMarksScene` |
+| 状态挂载 | `assets/marks-core.js`（固定 12 状态 / 右上角两列布局 / 圆角矩形点集 / 50% 黑底参数）、`assets/marks-picker-page.js` + `marks-picker.html`（嵌在右键菜单里的选择器）、`assets/marks.css`；后台同步 / 旧 TEXT 补框在 `assets/background/80-marks-diag.js` 的 `syncMarksScene` |
 
 ## 数据键（v2.5 起）
 

@@ -1,4 +1,4 @@
-/*! 4eNEXT to owlbear · background.bundle.js  (v3.1.0)
+/*! 4eNEXT to owlbear · background.bundle.js  (v3.1.1)
  * ---------------------------------------------------------------------------
  * 这是后台页唯一加载的脚本：纯「经典脚本」，没有 type="module"，没有 import/export，
  * 不依赖任何 CDN。内容是：
@@ -7,7 +7,7 @@
  *
  * 不要手改本文件。改逻辑请改 assets/background/*.js，然后：
  *     node dev/build-background.mjs
- * 生成时间：2026-12-23T04:16:55.634Z
+ * 生成时间：2026-12-23T04:41:41.795Z
  * --------------------------------------------------------------------------- */
 (function () {
 "use strict";
@@ -104,7 +104,7 @@ var TOOL_SETTINGS_ID = NS + "/settings-tool";
 var CH_HELLO = NS + "/diag-hello";
 var CH_PING = NS + "/diag-ping";
 var CH_PONG = NS + "/diag-pong";
-var PLUGIN_VERSION = "3.1.0";
+var PLUGIN_VERSION = "3.1.1";
 var localStorageQuotaWarned = false;
 function safeLocalSet(key, value) {
   try { localStorage.setItem(key, value); return true; } catch (e) {
@@ -5013,11 +5013,11 @@ async function onRollClear() {
 
 /* 4eNEXT to owlbear · background 分段：3.1 状态挂载 / 诊断快照（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* =====================================================================
- * v3.1：固定状态标签（Marked! 式嵌入式右键选择 + token 右上角三列圆角框）
+ * v3.1.1：固定状态标签（Marked! 式嵌入式右键选择 + token 右上角两列圆角框 + 50% 黑底）
  *   · 固定 12 个 4E 状态，不再读取 room 配置页；
  *   · 每个状态 = 场景 CURVE 圆角框 + TEXT 文字，都 attachedTo token，metadata[KEY_MARK_ITEM]
  *     = {v:2,kind:"box"|"text",tokenId,labelId,name,color,…}；
- *   · 本段负责：右键入口（embed + popover fallback）、启动 / 变更时把已挂标签重排成固定三列，
+ *   · 本段负责：右键入口（embed + popover fallback）、启动 / 变更时把已挂标签重排成固定两列，
  *     并给 3.0 的旧纯 TEXT 标签补上圆角框（保留旧标签、不用用户重新点）。
  *   · 选择器（marks-picker.html）自己增删场景 item；marks-core.js 保持纯函数可单测。
  * ===================================================================== */
@@ -5078,7 +5078,7 @@ function applyMarkBoxDraft(d, m, layout, core) {
   d.points = core.roundedRectPoints(layout.width, layout.height, layout.radius, 24);
   d.position = { x: layout.x, y: layout.y };
   d.style = Object.assign({}, d.style || {}, {
-    fillColor: layout.color, fillOpacity: layout.boxFillOpacity,
+    fillColor: layout.boxFillColor, fillOpacity: layout.boxFillOpacity,
     strokeColor: layout.color, strokeOpacity: layout.boxStrokeOpacity,
     strokeWidth: layout.borderWidth, tension: 0, closed: true
   });
@@ -5112,7 +5112,7 @@ function buildMarkBoxItem(token, label, layout, core) {
     .points(core.roundedRectPoints(layout.width, layout.height, layout.radius, 24))
     .position({ x: layout.x, y: layout.y })
     .tension(0).closed(true)
-    .fillColor(layout.color).fillOpacity(layout.boxFillOpacity)
+    .fillColor(layout.boxFillColor).fillOpacity(layout.boxFillOpacity)
     .strokeColor(layout.color).strokeOpacity(layout.boxStrokeOpacity).strokeWidth(layout.borderWidth)
     .layer("TEXT").attachedTo(String(token.id)).locked(true).disableHit(true).visible(true)
     .disableAutoZIndex(true).zIndex(19990)
@@ -5138,7 +5138,7 @@ function scheduleMarksSync() {
 }
 
 /**
- * 把已挂的状态按固定 3 列右上角方案重排：
+ * 把已挂的状态按固定 2 列右上角方案重排（框内 50% 黑底；让开左侧防御数字）：
  *   · v2 的圆角框 + 文字保留并同步样式；
  *   · v1 的纯 TEXT 旧标签保留原 item，补一个圆角框，并把文字挪到正确的中轴位置；
  *   · 已没有对应状态的旧状态、重复项或 token 不在场景 → 清理。

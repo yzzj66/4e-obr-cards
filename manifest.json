@@ -1,9 +1,9 @@
 {
   "name": "4eNEXT to owlbear",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "manifest_version": 1,
   "author": "4E NEXT 玩家自制",
   "description": "基于4eNEXT的4e跑团适配mod",
-  "icon": "https://yzzj66.github.io/4e-obr-cards/icon.svg?v=3.1.0",
-  "background_url": "https://yzzj66.github.io/4e-obr-cards/background.html?v=3.1.0"
+  "icon": "https://yzzj66.github.io/4e-obr-cards/icon.svg?v=3.1.1",
+  "background_url": "https://yzzj66.github.io/4e-obr-cards/background.html?v=3.1.1"
 }

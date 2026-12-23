@@ -2,9 +2,9 @@
 // ---------------------------------------------------------------------------
 // 3.0 的「状态配置」太重且默认方向会把标签撒到四周；3.1 按真机反馈改为：
 //   · 固定的 12 个 4E 状态（不再读写 room metadata 配置、不再有配置页）；
-//   · 全部归到 token **右上角**，最多 3 列；同一行各列顶部对齐、同一列每个标签
+//   · 全部归到 token **右上角**，最多 2 列；同一行各列顶部对齐、同一列每个标签
 //     都围绕该列的竖直中轴线居中；
-//   · 每个状态 = 1 个同色圆角框（CURVE）+ 1 个同色文字（TEXT），两者都 attachedTo token。
+//   · 每个状态 = 1 个同色圆角框（CURVE，50% 透明黑底）+ 1 个同色文字（TEXT），两者都 attachedTo token。
 //
 // 坐标约定（来自 Owlbear SDK）：CURVE 的 position 是点集中心；TEXT 的 position 是
 // 文字框的左上角。所以 layoutMarkLabels 同时返回框中心 (x/y) 和文字左上角 (textX/textY)，
@@ -34,10 +34,10 @@ export const FIXED_STATUS_LABELS = [
   { id: "prone", name: "倒地", color: "#ffd166" },
   { id: "removed", name: "移除游戏", color: "#d4d4d4" }
 ];
-/** 固定排版参数（像素）。三列、右上角；字号 14 / 框高 22 / 间距 4。 */
+/** 固定排版参数（像素）。v3.1.1：两列、右上角（让开左侧防御数字）；字号 14 / 框高 22 / 间距 4；框内填 50% 黑底。 */
 export const MARK_LAYOUT = Object.freeze({
-  columns: 3, fontSize: 14, boxHeight: 22, gapX: 4, gapY: 4, margin: 4,
-  radius: 7, borderWidth: 1.5, boxFillOpacity: 0.22, boxStrokeOpacity: 1,
+  columns: 2, fontSize: 14, boxHeight: 22, gapX: 4, gapY: 4, margin: 4,
+  radius: 7, borderWidth: 1.5, boxFillColor: "#000000", boxFillOpacity: 0.5, boxStrokeOpacity: 1,
   textOpacity: 1, zBox: 19990, zText: 20000
 });
 
@@ -131,7 +131,7 @@ function textWidth(name, f) {
 }
 
 /**
- * 固定三列方案的总列宽：取所有 12 个固定状态里最宽的文字，给文字留左右 6px 内边距。
+ * 固定两列方案的总列宽：取所有 12 个固定状态里最宽的文字，给文字留左右 6px 内边距。
  * 用全量标签（不是当前已挂的）计算 → 增减状态不会让整块左右跳。
  */
 export function markColumnWidth() {
@@ -164,19 +164,19 @@ export function roundedRectPoints(width, height, radius, segments) {
 /**
  * 计算挂在 token 上的状态的固定排版。
  *   · 全部归到 token 右上角（inside：top + margin / right - margin），从左上到右下按
- *     FIXED_STATUS_LABELS 的顺序 rows 填充、最多 3 列；
+ *     FIXED_STATUS_LABELS 的顺序 rows 填充、最多 2 列；
  *   · 第 cols 列：列宽 markColumnWidth()，列中心 = blockLeft + c*(colW+gapX)+colW/2；
  *   · 同一行的框顶边对齐；同一列所有文字/框的几何中心都在该列中心的竖直线上。
  * 返回（按固定状态顺序）：
  *   { id, name, color, x, y（框中心，也是文字框中心）, textX, textY（TEXT 左上角）,
- *     width, height, fontSize, radius, borderWidth, boxFillOpacity, boxStrokeOpacity }
+ *     width, height, fontSize, radius, borderWidth, boxFillColor, boxFillOpacity, boxStrokeOpacity }
  */
 export function layoutMarkLabels(token, labels, cfg) {
   void cfg;
   const raw = Array.isArray(labels) ? labels.filter(function (l) { return l && typeof l === "object"; }) : [];
   const byId = {};
   for (const l of raw) if (l.id != null) byId[String(l.id)] = l;
-  /* 强制固定顺序，既保证三列的阅读顺序不受调用方顺序影响，也拒绝已删除的状态。 */
+  /* 强制固定顺序，既保证两列的阅读顺序不受调用方顺序影响，也拒绝已删除的状态。 */
   const list = FIXED_STATUS_LABELS.filter(function (d) { return byId[d.id]; }).map(function (d) {
     const got = byId[d.id];
     return { id: d.id, name: d.name, color: d.color };
@@ -207,7 +207,7 @@ export function layoutMarkLabels(token, labels, cfg) {
       textY: Math.round((centerY - S.boxHeight / 2) * 100) / 100,
       width: colW, height: S.boxHeight,
       fontSize: S.fontSize, radius: S.radius, borderWidth: S.borderWidth,
-      boxFillOpacity: S.boxFillOpacity, boxStrokeOpacity: S.boxStrokeOpacity,
+      boxFillColor: S.boxFillColor, boxFillOpacity: S.boxFillOpacity, boxStrokeOpacity: S.boxStrokeOpacity,
       columns: cols, columnIndex: col, rowIndex: row
     });
   }

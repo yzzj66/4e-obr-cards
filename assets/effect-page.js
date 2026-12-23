@@ -19,7 +19,7 @@
 import OBR from "../vendor/obr-sdk.js";
 import { NS, onReady } from "./common.js";
 import { FX_MAX_DICE, fxBeat, fxLayout, sidesOf } from "./dice-core.js";
-import { diceSvg, diceImage, diceLayout, diceFxDuration, diceSpeed } from "./dice-fx.js?v=3.1.0";
+import { diceSvg, diceImage, diceLayout, diceFxDuration, diceSpeed } from "./dice-fx.js?v=3.1.1";
 
 /** v1.7.1：兜底关闭时长（ms）。动画总时长是 2600 ms（fxBeat().total），这里再留 400 ms 余量：
  *  到点不管动画播到哪一步都强制 OBR.modal.close —— 页面被挂起 / rAF 挂掉 / 动画被打断时，

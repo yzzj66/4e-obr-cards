@@ -5,7 +5,7 @@ import OBR, { buildCurve, buildText } from "../vendor/obr-sdk.js";
 import { CH_MARKS_CHANGED, KEY_MARK_ITEM, PLUGIN_VERSION, esc, notify, onReady } from "./common.js";
 import {
   MARK_ITEM_VERSION, attachedMarkIds, defaultMarksConfig, layoutMarkLabels, roundedRectPoints
-} from "./marks-core.js?v=3.1.0";
+} from "./marks-core.js?v=3.1.1";
 
 const params = new URLSearchParams(location.search);
 const EMBED = /^(1|true)$/i.test(String(params.get("contextmenu") || ""));
@@ -133,7 +133,7 @@ function buildBox(token, label, layout) {
     .points(roundedRectPoints(layout.width, layout.height, layout.radius, 24))
     .position({ x: layout.x, y: layout.y })
     .tension(0).closed(true)
-    .fillColor(layout.color).fillOpacity(layout.boxFillOpacity)
+    .fillColor(layout.boxFillColor).fillOpacity(layout.boxFillOpacity)
     .strokeColor(layout.color).strokeOpacity(layout.boxStrokeOpacity).strokeWidth(layout.borderWidth)
     .layer("TEXT").attachedTo(String(token.id)).locked(true).disableHit(true).visible(true)
     .disableAutoZIndex(true).zIndex(19990)
@@ -170,7 +170,7 @@ function patchBox(draft, token, label, layout) {
   draft.points = roundedRectPoints(layout.width, layout.height, layout.radius, 24);
   draft.position = { x: layout.x, y: layout.y };
   draft.style = Object.assign({}, draft.style || {}, {
-    fillColor: layout.color, fillOpacity: layout.boxFillOpacity,
+    fillColor: layout.boxFillColor, fillOpacity: layout.boxFillOpacity,
     strokeColor: layout.color, strokeOpacity: layout.boxStrokeOpacity,
     strokeWidth: layout.borderWidth, tension: 0, closed: true
   });
