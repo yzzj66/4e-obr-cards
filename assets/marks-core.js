@@ -5,6 +5,7 @@
 //   · v3.1.2：用 OBR getItemBounds 的真实 bounds，整块锚在 **AC 盾标**上：右缘 = 盾标最右，
 //     全挂时的最低框底边 = 盾标顶上方 5px；最多 2 列、向上长；同一行各列顶部对齐、
 //     同一列每个标签都围绕该列的竖直中轴线居中；
+//   · v3.1.3：状态标整体随 token 大小缩放（2×2 格 = 1.0 基准，1×1 = 0.5）。
 //   · 每个状态 = 1 个同色圆角框（CURVE，50% 透明黑底）+ 1 个同色文字（TEXT），两者都 attachedTo token。
 //
 // 坐标约定（来自 Owlbear SDK）：CURVE 的 position 是点集中心；TEXT 的 position 是
@@ -35,12 +36,15 @@ export const FIXED_STATUS_LABELS = [
   { id: "prone", name: "倒地", color: "#ffd166" },
   { id: "removed", name: "移除游戏", color: "#d4d4d4" }
 ];
-/** 固定排版参数（场景单位）。v3.1.2：两列、锚 AC 盾标（右侧=盾标最右，最低处=盾标顶-5）；
- *  盾标几何与 background 的 barLayout 完全同口径：宽 20% 短边、高 1.08×宽、内缩 4%。 */
+/** 固定排版参数（基准场景单位，按 2×2 格 token = 1.0 缩放）。v3.1.3：随 token 大小缩放；
+ *  两列、锚 AC 盾标（右侧=盾标最右，最低处=盾标顶-5）；盾标几何与 background 的 barLayout
+ *  完全同口径：宽 20% 短边、高 1.08×宽、内缩 4%。 */
 export const MARK_LAYOUT = Object.freeze({
   columns: 2, fontSize: 14, boxHeight: 22, gapX: 4, gapY: 4, margin: 4,
   radius: 7, borderWidth: 1.5, boxFillColor: "#000000", boxFillOpacity: 0.5, boxStrokeOpacity: 1,
   shieldInset: 0.04, shieldWidth: 0.20, shieldAspect: 1.08, shieldGap: 5,
+  /* v3.1.3：以 2×2 格 token（short/dpi = 2）为 1.0；1×1 → 0.5，3×3 → 1.5。极端尺寸夹在 0.35~3 倍。 */
+  referenceCells: 2, minScale: 0.35, maxScale: 3,
   textOpacity: 1, zBox: 19990, zText: 20000
 });
 
@@ -136,11 +140,14 @@ function textWidth(name, f) {
 /**
  * 固定两列方案的总列宽：取所有 12 个固定状态里最宽的文字，给文字留左右 6px 内边距。
  * 用全量标签（不是当前已挂的）计算 → 增减状态不会让整块左右跳。
+ * scale 默认 1（2×2 格 token 的基准）；v3.1.3 随 token 大小传入。
  */
-export function markColumnWidth() {
+export function markColumnWidth(scale) {
+  const k = typeof scale === "number" && isFinite(scale) && scale > 0 ? scale : 1;
   let max = 0;
   for (const l of FIXED_STATUS_LABELS) max = Math.max(max, textWidth(l.name, MARK_LAYOUT.fontSize));
-  return Math.max(40, Math.ceil(max) + 12);
+  const base = Math.max(40, Math.ceil(max) + 12);
+  return Math.max(12, Math.round(base * k));
 }
 
 /** 圆角矩形折线点（以中心为原点）。CURVE item 的 position 放在矩形中心。 */
@@ -165,12 +172,15 @@ export function roundedRectPoints(width, height, radius, segments) {
 }
 
 /**
- * 计算挂在 token 上的状态的固定排版（v3.1.2）。
+ * 计算挂在 token 上的状态的固定排版（v3.1.3）。
  *   · 锚点 = AC 盾标：bounds 是 OBR getItemBounds 返回的真实 bounds（caller 挂在 token.bounds /
  *     token.__markBounds 或直接传 bounds）。盾标右 = max.x - 短边*4%，盾标顶 = max.y - 短边*4% - 短边*20%*1.08；
  *     状态块右缘 = 盾标右，**底边 = 盾标顶 - 5px**；行数多时向上长，而不是从 token 顶边往下排。
  *   · 用 bounds 而不是 token.width*scale：真机中两者可差 3 倍，旧法会让块偏左、偏低并压住防御数字。
  *   · 无 bounds 的旧调用兜底：token.position±width*scale/2 的右上角。
+ *   · 传入 gridDpi（OBR scene.grid.getDpi()，省略按 150 基准）→ sizeScale = (短边/dpi)/2，
+ *     夹在 0.35~3：2×2 格 = 1.0（v3.1.2 原大小），1×1 格 = 0.5；字 / 框 / 列宽 / 间距 / 圆角 /
+ *     描边 / 盾标上方 5px 的间隙都按同一因子缩放。
  *   · FIXED_STATUS_LABELS 的顺序 rows 填充、最多 2 列；
  *   · 第 cols 列：列宽 markColumnWidth()，列中心 = blockLeft + c*(colW+gapX)+colW/2；
  *   · 同一行的框顶边对齐；同一列所有文字/框的几何中心都在该列中心的竖直线上。
@@ -178,7 +188,7 @@ export function roundedRectPoints(width, height, radius, segments) {
  *   { id, name, color, x, y（框中心，也是文字框中心）, textX, textY（TEXT 左上角）,
  *     width, height, fontSize, radius, borderWidth, boxFillColor, boxFillOpacity, boxStrokeOpacity }
  */
-export function layoutMarkLabels(token, labels, cfg) {
+export function layoutMarkLabels(token, labels, cfg, gridDpi) {
   void cfg;
   const raw = Array.isArray(labels) ? labels.filter(function (l) { return l && typeof l === "object"; }) : [];
   const byId = {};
@@ -208,19 +218,30 @@ export function layoutMarkLabels(token, labels, cfg) {
   const tw = bw > 0 ? bw : Math.max(1, Math.abs(num(token && token.width, 100) * num(sc.x, 1)));
   const th = bh > 0 ? bh : Math.max(1, Math.abs(num(token && token.height, 100) * num(sc.y, 1)));
   const S = MARK_LAYOUT;
-  const colW = markColumnWidth();
-  const cols = Math.max(1, Math.min(S.columns, list.length));
-  const blockW = cols * colW + (cols - 1) * S.gapX;
-  const rows = Math.ceil(list.length / cols);
-  const blockH = rows * S.boxHeight + (rows - 1) * S.gapY;
   const short = Math.min(tw, th);
+  /* v3.1.3：随 token 大小缩放。OBR 的 getDpi() 是一格多少场景单位；short/dpi = token 占几格。
+   * 以 2×2 格为基准 1.0（作者：大小 2 的正好，大小 1 的太大），1×1 = 0.5。 */
+  const dpi = typeof gridDpi === "number" && isFinite(gridDpi) && gridDpi > 0 ? gridDpi : 150;
+  const sizeScale = clamp((short / dpi) / S.referenceCells, S.minScale, S.maxScale);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const fontSize = r2(S.fontSize * sizeScale);
+  const boxH = r2(S.boxHeight * sizeScale);
+  const gapX = r2(S.gapX * sizeScale);
+  const gapY = r2(S.gapY * sizeScale);
+  const radius = r2(S.radius * sizeScale);
+  const borderWidth = r2(S.borderWidth * sizeScale);
+  const colW = markColumnWidth(sizeScale);
+  const cols = Math.max(1, Math.min(S.columns, list.length));
+  const blockW = cols * colW + (cols - 1) * gapX;
+  const rows = Math.ceil(list.length / cols);
+  const blockH = rows * boxH + (rows - 1) * gapY;
   let right, top;
   if (boundsObj) {
     const inset = short * S.shieldInset;
     const shieldH = short * S.shieldWidth * S.shieldAspect;
     right = cx + tw / 2 - inset;
     const shieldTop = cy + th / 2 - inset - shieldH;
-    top = shieldTop - S.shieldGap - blockH; /* 底边 = 盾标顶 -5，框从底边向上长 */
+    top = shieldTop - S.shieldGap * sizeScale - blockH; /* 底边 = 盾标顶 -5×k，框从底边向上长 */
   } else {
     right = cx + tw / 2 - S.margin;
     top = cy - th / 2 + S.margin;
@@ -230,15 +251,15 @@ export function layoutMarkLabels(token, labels, cfg) {
   for (let i = 0; i < list.length; i++) {
     const col = i % cols;
     const row = Math.floor(i / cols);
-    const centerX = left + col * (colW + S.gapX) + colW / 2;
-    const centerY = top + row * (S.boxHeight + S.gapY) + S.boxHeight / 2;
+    const centerX = left + col * (colW + gapX) + colW / 2;
+    const centerY = top + row * (boxH + gapY) + boxH / 2;
     out.push({
       id: list[i].id, name: list[i].name, color: list[i].color,
       x: Math.round(centerX * 100) / 100, y: Math.round(centerY * 100) / 100,
       textX: Math.round((centerX - colW / 2) * 100) / 100,
-      textY: Math.round((centerY - S.boxHeight / 2) * 100) / 100,
-      width: colW, height: S.boxHeight,
-      fontSize: S.fontSize, radius: S.radius, borderWidth: S.borderWidth,
+      textY: Math.round((centerY - boxH / 2) * 100) / 100,
+      width: colW, height: boxH,
+      fontSize: fontSize, radius: radius, borderWidth: borderWidth, scale: r2(sizeScale),
       boxFillColor: S.boxFillColor, boxFillOpacity: S.boxFillOpacity, boxStrokeOpacity: S.boxStrokeOpacity,
       columns: cols, columnIndex: col, rowIndex: row
     });

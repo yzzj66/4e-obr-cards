@@ -136,6 +136,8 @@ async function syncMarksScene() {
   try {
     var core = await loadMarksCore();
     var cfg = core.defaultMarksConfig();
+    var markDpi = 150;
+    try { markDpi = await sceneDpi(); } catch (eDpi) { markDpi = 150; }
     var items = [];
     try { items = await OBR.scene.items.getItems(); } catch (eItems) { items = []; }
     var tokens = {};
@@ -178,7 +180,7 @@ async function syncMarksScene() {
       var markBounds = null;
       try { markBounds = await OBR.scene.items.getItemBounds([String(tokenId)]); } catch (eBounds) { markBounds = null; }
       var layoutToken = (markBounds && markBounds.center) ? Object.assign({}, token, { bounds: markBounds }) : token;
-      var layouts = core.layoutMarkLabels(layoutToken, ordered, cfg);
+      var layouts = core.layoutMarkLabels(layoutToken, ordered, cfg, markDpi);
       var layById = {};
       for (var oi = 0; oi < ordered.length; oi++) layById[ordered[oi].id] = layouts[oi];
       var picked = {};

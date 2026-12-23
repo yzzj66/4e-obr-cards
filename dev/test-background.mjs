@@ -1971,13 +1971,14 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
       [MarksCore.defaultMarksConfig().labels.filter((l) => l.id === "stun")[0]], MarksCore.defaultMarksConfig())[0];
     if (afterSync && afterSync.text && afterSync.text.plainText === "晕眩" &&
       afterSync.text.style && afterSync.text.style.fillColor === "#f4a261" &&
-      afterSync.text.style.fontSize === 14 && afterSync.text.style.fontWeight === 700 &&
+      afterSync.text.style.fontSize === exp.fontSize && afterSync.text.style.fontWeight === 700 &&
       afterSync.metadata[MI] && afterSync.metadata[MI].labelId === "stun" &&
       afterSync.metadata[MI].kind === "text" && afterSync.metadata[MI].v === 2 &&
       afterSync.position && Math.abs(afterSync.position.x - exp.textX) < 0.01 &&
       Math.abs(afterSync.position.y - exp.textY) < 0.01 &&
       afterSync.layer === "TEXT" && afterSync.disableHit === true && afterSync.locked === true) {
-      ok("v3.1：旧 v1 TEXT 被保留并重排（文字 / 固定色 / 14 号 / 中轴坐标 = textX,textY / 元数据 v2 / 不可点）");
+      ok("v3.1.3：旧 v1 TEXT 被保留并重排（文字 / 固定色 / 缩放字号 " + exp.fontSize +
+        "（x" + exp.scale + "）/ 中轴坐标 = textX,textY / 元数据 v2 / 不可点）");
     } else {
       bad("v3.1：旧 TEXT 没有按固定排版重排：" + JSON.stringify(afterSync));
     }

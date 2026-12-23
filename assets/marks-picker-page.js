@@ -5,7 +5,7 @@ import OBR, { buildCurve, buildText } from "../vendor/obr-sdk.js";
 import { CH_MARKS_CHANGED, KEY_MARK_ITEM, PLUGIN_VERSION, esc, notify, onReady } from "./common.js";
 import {
   MARK_ITEM_VERSION, attachedMarkIds, defaultMarksConfig, layoutMarkLabels, roundedRectPoints
-} from "./marks-core.js?v=3.1.2";
+} from "./marks-core.js?v=3.1.3";
 
 const params = new URLSearchParams(location.search);
 const EMBED = /^(1|true)$/i.test(String(params.get("contextmenu") || ""));
@@ -21,6 +21,7 @@ let blockedCount = 0;
 let busy = false;
 let renderSeq = 0;
 let filterText = "";
+let gridDpi = 150;
 
 const searchEl = document.getElementById("mp-search");
 const groupsEl = document.getElementById("mp-groups");
@@ -49,6 +50,12 @@ async function loadAll() {
   try { allItems = (await OBR.scene.items.getItems()) || []; } catch (eItems) { allItems = []; }
   try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
   try { playerId = await OBR.player.getId(); } catch (ePid) { playerId = ""; }
+  try {
+    if (OBR.scene.grid && typeof OBR.scene.grid.getDpi === "function") {
+      const d = Number(await OBR.scene.grid.getDpi());
+      if (isFinite(d) && d > 0) gridDpi = d;
+    }
+  } catch (eDpi) { /* 保留 150 基准 */ }
   const byId = {};
   for (const it of allItems) if (it && it.id) byId[String(it.id)] = it;
   const raw = selectedIds.map(function (id) { return byId[id]; }).filter(function (it) { return it && it.type === "IMAGE"; });
@@ -234,7 +241,7 @@ async function toggle(labelId) {
       try { markBounds = await OBR.scene.items.getItemBounds([tid]); } catch (eBounds) { markBounds = null; }
       if (!markBounds || !markBounds.center) markBounds = token.__markBounds || null;
       const layoutToken = markBounds ? Object.assign({}, token, { bounds: markBounds }) : token;
-      const layouts = layoutMarkLabels(layoutToken, labels, config);
+      const layouts = layoutMarkLabels(layoutToken, labels, config, gridDpi);
       const layoutBy = {};
       for (let i = 0; i < labels.length; i++) layoutBy[labels[i].id] = layouts[i];
       const existing = byTL[tid] || {};
@@ -298,6 +305,7 @@ onReady(async function () {
     try {
       if (OBR.player && typeof OBR.player.onChange === "function") OBR.player.onChange(function () { scheduleReload(); });
       if (OBR.scene.items && typeof OBR.scene.items.onChange === "function") OBR.scene.items.onChange(function () { scheduleReload(); });
+      if (OBR.scene.grid && typeof OBR.scene.grid.onChange === "function") OBR.scene.grid.onChange(function () { scheduleReload(); });
     } catch (eSub) { /* 忽略 */ }
   } catch (e) {
     msg("读取状态失败：" + (e && e.message ? e.message : e));

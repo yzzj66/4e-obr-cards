@@ -40,7 +40,7 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 | 骰子动画手感 | `assets/dice-core.js` 的 `FX_*` 时间/尺寸常数 + `assets/ui.css` 末尾 `@keyframes fx-*` |
 | 窗口默认尺寸 | `assets/background/20-windows.js` 的 `WINS` 表（各 popover 的默认宽高/注册；v3.1 已无 marks 配置窗） |
 | 速览布局/掩码 | `assets/glance.js`（`renderGlanceHTML` / `deriveGlance`）、`assets/glance.css`、`assets/info.js`（自动高度、窗口模式、掩码开关） |
-| 状态挂载 | `assets/marks-core.js`（固定 12 状态 / 两列布局 / AC 盾标锚点 / 圆角矩形点集 / 50% 黑底参数）、`assets/marks-picker-page.js` + `marks-picker.html`（嵌在右键菜单里的选择器）、`assets/marks.css`；后台同步 / 旧 TEXT 补框在 `assets/background/80-marks-diag.js` 的 `syncMarksScene`。v3.1.2 起必须传 OBR `getItemBounds` 的真实 bounds（不要用 token.width*scale），右缘=盾标最右，全挂最低处=盾标顶上方 5px |
+| 状态挂载 | `assets/marks-core.js`（固定 12 状态 / 两列布局 / AC 盾标锚点 / 圆角矩形点集 / 50% 黑底参数 / v3.1.3 格数缩放 `layoutMarkLabels(..., gridDpi)`）、`assets/marks-picker-page.js` + `marks-picker.html`（嵌在右键菜单里的选择器）、`assets/marks.css`；后台同步 / 旧 TEXT 补框在 `assets/background/80-marks-diag.js` 的 `syncMarksScene`。v3.1.2 起必须传 OBR `getItemBounds` 的真实 bounds（不要用 token.width*scale），右缘=盾标最右，全挂最低处=盾标顶上方 5px。v3.1.3 起 background 用 `sceneDpi()`、picker 用 `OBR.scene.grid.getDpi()` 传入 `layoutMarkLabels` 第 4 参；k=clamp((短边/dpi)/2,0.35,3)（2×2×1.0，1×1×0.5），所有字号/框/间距/圆角/描边/盾标间隙同乘 k；不要漏传 gridDpi（不传按 150 兜底，grid 300 时会差一倍） |
 
 ## 数据键（v2.5 起）
 

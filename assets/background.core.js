@@ -62,7 +62,7 @@ var TOOL_SETTINGS_ID = NS + "/settings-tool";
 var CH_HELLO = NS + "/diag-hello";
 var CH_PING = NS + "/diag-ping";
 var CH_PONG = NS + "/diag-pong";
-var PLUGIN_VERSION = "3.1.2";
+var PLUGIN_VERSION = "3.1.3";
 var localStorageQuotaWarned = false;
 function safeLocalSet(key, value) {
   try { localStorage.setItem(key, value); return true; } catch (e) {
@@ -5107,6 +5107,8 @@ async function syncMarksScene() {
   try {
     var core = await loadMarksCore();
     var cfg = core.defaultMarksConfig();
+    var markDpi = 150;
+    try { markDpi = await sceneDpi(); } catch (eDpi) { markDpi = 150; }
     var items = [];
     try { items = await OBR.scene.items.getItems(); } catch (eItems) { items = []; }
     var tokens = {};
@@ -5149,7 +5151,7 @@ async function syncMarksScene() {
       var markBounds = null;
       try { markBounds = await OBR.scene.items.getItemBounds([String(tokenId)]); } catch (eBounds) { markBounds = null; }
       var layoutToken = (markBounds && markBounds.center) ? Object.assign({}, token, { bounds: markBounds }) : token;
-      var layouts = core.layoutMarkLabels(layoutToken, ordered, cfg);
+      var layouts = core.layoutMarkLabels(layoutToken, ordered, cfg, markDpi);
       var layById = {};
       for (var oi = 0; oi < ordered.length; oi++) layById[ordered[oi].id] = layouts[oi];
       var picked = {};
@@ -6492,6 +6494,7 @@ async function boot() {
     OBR.scene.grid.onChange(function () {
       cachedDpi = 0;
       scheduleBars();
+      scheduleMarksSync(); /* v3.1.3：状态标大小跟 gridDpi / token 格数走，grid 改了也重排 */
     });
   });
   await attempt("订阅 room.onMetadataChange", function () {

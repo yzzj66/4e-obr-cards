@@ -132,6 +132,38 @@ console.log("== 3.1.2 状态块锚定盾标：右侧=盾标最右 / 全挂最低
   else bad("无 bounds 兜底坏了");
 }
 
+console.log("== 3.1.3 状态标随 token 大小缩放：2×2 格 = 基准 1.0，1×1 格 = 0.5");
+{
+  const cfg = M.defaultMarksConfig();
+  const boundsOf = (short) => ({ center: { x: 400, y: 300 }, width: short, height: short,
+    min: { x: 400 - short / 2, y: 300 - short / 2 }, max: { x: 400 + short / 2, y: 300 + short / 2 } });
+  const lay = (short, dpi) => M.layoutMarkLabels(boundsOf(short), cfg.labels, cfg, dpi === undefined ? 150 : dpi);
+  const big = lay(300), small = lay(150), three = lay(450), huge = lay(600);
+  const maxRight = (a) => Math.max(...a.map((x) => x.x + x.width / 2));
+  const maxBottom = (a) => Math.max(...a.map((x) => x.y + x.height / 2));
+  if (big.every((x) => x.scale === 1 && x.fontSize === 14 && x.height === 22 && x.width === 71) &&
+    small.every((x) => x.scale === 0.5 && x.fontSize === 7 && x.height === 11 && x.width === 36 && x.radius === 3.5 && x.borderWidth === 0.75) &&
+    three.every((x) => x.scale === 1.5 && x.fontSize === 21 && x.height === 33) &&
+    huge.every((x) => x.scale === 2 && x.fontSize === 28 && x.height === 44))
+    ok("同一份 layout 的缩放：2×2 格保持 14/22/71；1×1 → 7/11/36（×0.5）；3×3 → ×1.5；4×4 → ×2");
+  else bad("token 大小缩放不对：" + JSON.stringify({ big: big[0], small: small[0], three: three[0], huge: huge[0] }));
+  if (small.every((x) => x.columns === 2 && x.rowIndex >= 0) && near(maxBottom(small), 334.1) &&
+    near(maxRight(small), 469) && near(maxBottom(big), 368.2) && near(maxRight(big), 538))
+    ok("缩小时盾标锚点不变：1×1 右缘 469 / 底边 334.1（=盾标顶-2.5），2×2 右缘 538 / 底边 368.2（=盾标顶-5）");
+  else bad("缩放后的盾标锚点不对：" + JSON.stringify({ sr: maxRight(small), sb: maxBottom(small), br: maxRight(big), bb: maxBottom(big) }));
+  const sameBounds300 = lay(300, 300);
+  if (sameBounds300.every((x) => x.scale === 0.5 && x.fontSize === 7))
+    ok("getDpi 变成 300 时（同 bounds 300）按 1×1 格 → k=0.5：缩放按格数而非绝对像素");
+  else bad("gridDpi 没参与缩放：" + JSON.stringify(sameBounds300[0]));
+  const tiny = lay(50), mega = lay(1000);
+  if (tiny.every((x) => x.scale === 0.35) && mega.every((x) => x.scale === 3))
+    ok("极端尺寸夹在 0.35 ~ 3 倍（防止缩到看不见 / 大到霸屏）");
+  else bad("缩放范围夹取不对：" + JSON.stringify({ t: tiny[0].scale, m: mega[0].scale }));
+  if (small.every((x) => x.boxFillColor === "#000000" && x.boxFillOpacity === 0.5))
+    ok("缩放后仍是 50% 黑底 / 同色描边（布局常量不随缩放走样）");
+  else bad("缩放破坏黑底");
+}
+
 console.log("== 3.1 已挂集合：同时识别 3.0 旧 TEXT 和 3.1 的框 + 文字");
 {
   const cfg = M.defaultMarksConfig();
@@ -207,6 +239,11 @@ console.log("== 3.1 接线：嵌入右键菜单 / 无配置页 / 固定状态选
     M.MARK_LAYOUT.shieldAspect === 1.08 && M.MARK_LAYOUT.shieldGap === 5)
     ok("v3.1.2 盾标锚点常数：内缩 4% / 宽 20% / 高 ×1.08 / 顶上方 5px（与 barLayout 同口径）");
   else bad("盾标锚点常数不对");
+  if (bg.includes("await sceneDpi()") && bg.includes("layoutMarkLabels(layoutToken, ordered, cfg, markDpi)") &&
+    picker.includes("OBR.scene.grid.getDpi()") && picker.includes("layoutMarkLabels(layoutToken, labels, config, gridDpi)") &&
+    bg.includes("scheduleMarksSync(); /* v3.1.3"))
+    ok("v3.1.3：background（sceneDpi + grid onChange）和选择器都把 gridDpi 传入 layout，状态标随 token 格数缩放");
+  else bad("v3.1.3 缩放没有把 gridDpi 接进 background / picker");
   if (bg.includes("fillColor: layout.boxFillColor") && bg.includes(".fillColor(layout.boxFillColor)") &&
     picker.includes(".fillColor(layout.boxFillColor)") && picker.includes("fillColor: layout.boxFillColor") &&
     read("assets/background.core.js").includes("fillColor: layout.boxFillColor") &&

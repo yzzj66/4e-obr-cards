@@ -83,6 +83,7 @@ async function boot() {
     OBR.scene.grid.onChange(function () {
       cachedDpi = 0;
       scheduleBars();
+      scheduleMarksSync(); /* v3.1.3：状态标大小跟 gridDpi / token 格数走，grid 改了也重排 */
     });
   });
   await attempt("订阅 room.onMetadataChange", function () {
