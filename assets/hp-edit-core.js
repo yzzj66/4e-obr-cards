@@ -45,7 +45,8 @@ function clampInt(v, lo, hi) {
 }
 
 function normText(v) {
-  return String(v == null ? "" : v).trim().replace(/[／∕]/g, "/").replace(/\s+/g, "");
+  return String(v == null ? "" : v).trim().replace(/[／∕]/g, "/").replace(/[＋]/g, "+")
+    .replace(/[－−]/g, "-").replace(/\s+/g, "");
 }
 
 /* ---------------------------------------------------------------------------
@@ -116,10 +117,22 @@ export function parseMaxInput(text) {
 export function parseCurInput(text, base) {
   const raw = normText(text);
   if (!raw) return { ok: false, reason: "empty", message: "生命当前值要填 0 或以上" };
-  const m = /^(-?\d{1,7})$/.exec(raw);
-  if (!m) return { ok: false, reason: "syntax", message: "生命当前值只填数字" };
   const max = numOrNull(base && base.max);
   const hi = max && max > 0 ? max : HPE_HP_MAX;
+  /* v3.1：当前生命框支持直接输入 +/-N 做受伤 / 回血（类似角色卡速览的「受伤 / 治疗」）。
+   * 例：99/120 输 -36 → 63；99/120 输 +36 → 120（不超过上限）。base.cur 是本次编辑前的当前值，
+   * 由 buildHpEditPatch 传进来；parseCurInput 直接调用没给 cur 时，负数仍按旧规则当「设为 0」。 */
+  const delta = /^([+-])(\d{1,7})$/.exec(raw);
+  if (delta) {
+    const from = numOrNull(base && base.cur);
+    if (delta[1] === "+" || from !== null) {
+      const start = from === null ? 0 : from;
+      const n = parseInt(delta[2], 10);
+      return { ok: true, value: clampInt(start + (delta[1] === "-" ? -n : n), 0, hi) };
+    }
+  }
+  const m = /^(-?\d{1,7})$/.exec(raw);
+  if (!m) return { ok: false, reason: "syntax", message: "生命当前值填数字，或直接填 +36 / -36 做增减" };
   return { ok: true, value: clampInt(parseInt(m[1], 10), 0, hi) };
 }
 
@@ -160,7 +173,7 @@ export function buildHpEditPatch(form, base) {
   const maxParsed = parseMaxInput(f.max);
   if (!maxParsed.ok) return { ok: false, field: "max", message: maxParsed.message };
   patch.max = maxParsed.value;
-  const curParsed = parseCurInput(f.cur, { max: patch.max });
+  const curParsed = parseCurInput(f.cur, { max: patch.max, cur: b.cur });
   if (!curParsed.ok) return { ok: false, field: "cur", message: curParsed.message };
   patch.cur = curParsed.value;
   const tempParsed = parseTempInput(f.temp);

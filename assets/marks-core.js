@@ -1,41 +1,51 @@
-// 3.0：状态挂载（Marked! 式 token 标签）的纯逻辑。
+// 3.1：token 状态标签的固定集合与排版（纯函数，无 OBR / DOM，可在 Node 直测）。
 // ---------------------------------------------------------------------------
-// 这个文件不 import OBR / DOM，Node 自测可直接 import：
-//   · 配置 schema：{ v:1, textSize, opacity, stroke, groups:[…], labels:[…] }
-//   · 默认中文 4E 状态；标签按 Top / Bottom / Left / Right 在 token 四侧堆叠。
-//   · 挂到 token 上的实际载体是场景 TEXT item（metadata 归 KEY_MARK_ITEM），
-//     本文件只决定「文字 / 颜色 / 位置 / 尺寸」，不碰场景读写。
-// 配置放 room metadata（KEY_MARKS），体积要小；默认 12 个标签约 1.5 KB。
+// 3.0 的「状态配置」太重且默认方向会把标签撒到四周；3.1 按真机反馈改为：
+//   · 固定的 12 个 4E 状态（不再读写 room metadata 配置、不再有配置页）；
+//   · 全部归到 token **右上角**，最多 3 列；同一行各列顶部对齐、同一列每个标签
+//     都围绕该列的竖直中轴线居中；
+//   · 每个状态 = 1 个同色圆角框（CURVE）+ 1 个同色文字（TEXT），两者都 attachedTo token。
+//
+// 坐标约定（来自 Owlbear SDK）：CURVE 的 position 是点集中心；TEXT 的 position 是
+// 文字框的左上角。所以 layoutMarkLabels 同时返回框中心 (x/y) 和文字左上角 (textX/textY)，
+// 两者都以同一列中心为基准（旧版把文字也按中心放，导致对齐偏了半格）。
+//
+// 旧版 v1 的纯 TEXT 标签仍可被 attachedMarkIds 识别；background 的迁移会把缺的框补上。
 
 /** 与 common.js / background.core.js 的 NS 一致（纯模块，不能 import common）。 */
 export const MARKS_NS = "com.4enext-owlbear";
 export const KEY_MARKS = MARKS_NS + "/marks";
 export const KEY_MARK_ITEM = MARKS_NS + "/mark";
 export const KEY_INIT_BONUS = MARKS_NS + "/init-bonus";
+/** 3.1 标签 item 的 metadata 版本；v1（3.0）没有 kind 字段，迁移时会被补框。 */
+export const MARK_ITEM_VERSION = 2;
+/** 4e 状态固定为这 12 个，顺序和配色也是固定展示契约。 */
+export const FIXED_STATUS_LABELS = [
+  { id: "blind", name: "目盲", color: "#ffd166" },
+  { id: "stun", name: "晕眩", color: "#f4a261" },
+  { id: "deaf", name: "耳聋", color: "#b8c0cc" },
+  { id: "dominated", name: "被支配", color: "#c792ea" },
+  { id: "dying", name: "濒死", color: "#ff5d5d" },
+  { id: "grabbed", name: "被擒拿", color: "#f78c6c" },
+  { id: "helpless", name: "无助", color: "#e0af68" },
+  { id: "immobilized", name: "定身", color: "#7aa2f7" },
+  { id: "marked", name: "被标记", color: "#ff8a65" },
+  { id: "petrified", name: "石化", color: "#9aa5b1" },
+  { id: "prone", name: "倒地", color: "#ffd166" },
+  { id: "removed", name: "移除游戏", color: "#d4d4d4" }
+];
+/** 固定排版参数（像素）。三列、右上角；字号 14 / 框高 22 / 间距 4。 */
+export const MARK_LAYOUT = Object.freeze({
+  columns: 3, fontSize: 14, boxHeight: 22, gapX: 4, gapY: 4, margin: 4,
+  radius: 7, borderWidth: 1.5, boxFillOpacity: 0.22, boxStrokeOpacity: 1,
+  textOpacity: 1, zBox: 19990, zText: 20000
+});
+
+/* 旧 3.0 API 兼容字段（配置页已删；mark-page 不再读取 KEY_MARKS 配置）。
+ * 保留归一化函数是为了让旧的记录/测试可平滑过渡，并且所有输入仍被夹到合法值。 */
 export const MARKS_DIRECTIONS = ["top", "bottom", "left", "right"];
 export const MARKS_DIRECTION_LABELS = { top: "上", bottom: "下", left: "左", right: "右" };
-/** 配置 / 渲染边界（卡面上的字不能无限大，颜色不外链）。 */
 export const MARKS_LIMITS = { textSize: [10, 64], stroke: [0, 16], opacity: [0, 1], groups: 8, labels: 80, name: 24 };
-
-const DEFAULT_GROUPS = [
-  { id: "conditions", name: "状态" },
-  { id: "buffs", name: "增益" },
-  { id: "debuffs", name: "减益" }
-];
-const DEFAULT_LABELS = [
-  ["blind", "目盲", "top", "#ffd166"],
-  ["stun", "晕眩", "top", "#f4a261"],
-  ["deaf", "耳聋", "top", "#b8c0cc"],
-  ["dominated", "被支配", "top", "#c792ea"],
-  ["dying", "濒死", "top", "#ff5d5d"],
-  ["grabbed", "被擒拿", "bottom", "#f78c6c"],
-  ["helpless", "无助", "bottom", "#e0af68"],
-  ["immobilized", "定身", "bottom", "#7aa2f7"],
-  ["marked", "被标记", "top", "#ff8a65"],
-  ["petrified", "石化", "top", "#9aa5b1"],
-  ["prone", "倒地", "bottom", "#ffd166"],
-  ["removed", "移除游戏", "bottom", "#d4d4d4"]
-];
 
 function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 function num(v, d) { return typeof v === "number" && isFinite(v) ? v : d; }
@@ -44,184 +54,191 @@ function str(v, n) {
   const s = v == null ? "" : String(v).trim();
   return s.length > n ? s.slice(0, n) : s;
 }
-function clone(v) { return JSON.parse(JSON.stringify(v)); }
 function hexColor(v, d) {
   const s = typeof v === "string" ? v.trim() : "";
   return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : d;
 }
-function goodId(v) { return /^[A-Za-z0-9_.:-]{1,48}$/.test(String(v || "")); }
 
-/** 默认配置（每次返回新对象，调用方可以放心改）。 */
+/** 默认配置只是固定状态表的包装（3.1 不再提供可编辑配置页）。 */
 export function defaultMarksConfig() {
   return {
-    v: 1,
-    textSize: 20,
-    opacity: 0.9,
-    stroke: 3,
-    groups: clone(DEFAULT_GROUPS),
-    labels: DEFAULT_LABELS.map(function (r) {
-      return { id: r[0], name: r[1], dir: r[2], color: r[3], active: true, group: "conditions" };
+    v: 2, textSize: MARK_LAYOUT.fontSize, opacity: 1, stroke: 0,
+    groups: [{ id: "conditions", name: "状态" }],
+    labels: FIXED_STATUS_LABELS.map(function (l) {
+      return { id: l.id, name: l.name, color: l.color, dir: "top", active: true, group: "conditions" };
     })
   };
 }
 
-/**
- * 归一化配置：读坏了不抛错；空 → 默认值；保留自定义组/标签但夹紧数值、去重 id、丢弃空名。
- * `{}` / `null` 都返回默认配置（第一次进房间没有配置时用它）。
- */
+/** 归一化（只为旧配置/旧测试兼容）；不会把自定义项写回 room，固定集合以 FIXED_STATUS_LABELS 为准。 */
 export function normalizeMarksConfig(raw) {
   const base = defaultMarksConfig();
   if (!isObj(raw)) return base;
-  const out = {
-    v: 1,
-    textSize: Math.round(clamp(num(raw.textSize, base.textSize), MARKS_LIMITS.textSize[0], MARKS_LIMITS.textSize[1])),
-    opacity: clamp(num(raw.opacity, base.opacity), MARKS_LIMITS.opacity[0], MARKS_LIMITS.opacity[1]),
-    stroke: clamp(num(raw.stroke, base.stroke), MARKS_LIMITS.stroke[0], MARKS_LIMITS.stroke[1]),
-    groups: [],
-    labels: []
-  };
-  const seenGroup = {};
-  const rawGroups = Array.isArray(raw.groups) ? raw.groups : [];
-  for (const g of rawGroups) {
-    if (!isObj(g)) continue;
-    let id = goodId(g.id) ? String(g.id) : "g" + (out.groups.length + 1);
-    if (seenGroup[id]) id = id + "_" + (out.groups.length + 1);
-    seenGroup[id] = true;
-    const name = str(g.name, MARKS_LIMITS.name) || "分组 " + (out.groups.length + 1);
-    out.groups.push({ id: id, name: name });
-    if (out.groups.length >= MARKS_LIMITS.groups) break;
+  const out = Object.assign({}, base);
+  out.textSize = Math.round(clamp(num(raw.textSize, base.textSize), MARKS_LIMITS.textSize[0], MARKS_LIMITS.textSize[1]));
+  out.opacity = clamp(num(raw.opacity, base.opacity), MARKS_LIMITS.opacity[0], MARKS_LIMITS.opacity[1]);
+  out.stroke = clamp(num(raw.stroke, base.stroke), MARKS_LIMITS.stroke[0], MARKS_LIMITS.stroke[1]);
+  if (Array.isArray(raw.groups) && raw.groups.length) {
+    const gs = [];
+    for (const g of raw.groups) {
+      if (!isObj(g) || !str(g.id, 48)) continue;
+      gs.push({ id: str(g.id, 48), name: str(g.name, 24) || "状态" });
+      if (gs.length >= MARKS_LIMITS.groups) break;
+    }
+    if (gs.length) out.groups = gs;
   }
-  if (!out.groups.length) out.groups = clone(DEFAULT_GROUPS);
-  const groupIds = out.groups.map(function (g) { return g.id; });
-  const seenLabel = {};
-  const rawLabels = Array.isArray(raw.labels) ? raw.labels : [];
-  for (const l of rawLabels) {
-    if (!isObj(l)) continue;
-    const name = str(l.name, MARKS_LIMITS.name);
-    if (!name) continue;
-    let id = goodId(l.id) ? String(l.id) : "mark" + (out.labels.length + 1);
-    if (seenLabel[id]) id = id + "_" + (out.labels.length + 1);
-    seenLabel[id] = true;
-    const dir = MARKS_DIRECTIONS.indexOf(String(l.dir)) >= 0 ? String(l.dir) : "top";
-    const group = groupIds.indexOf(String(l.group)) >= 0 ? String(l.group) : groupIds[0];
-    out.labels.push({
-      id: id,
-      name: name,
-      dir: dir,
-      color: hexColor(l.color, "#ffd166"),
-      active: l.active !== false,
-      group: group
-    });
-    if (out.labels.length >= MARKS_LIMITS.labels) break;
+  if (Array.isArray(raw.labels)) {
+    const ids = new Set(out.groups.map(function (g) { return g.id; }));
+    const ls = [];
+    for (const l of raw.labels) {
+      if (!isObj(l)) continue;
+      const name = str(l.name, MARKS_LIMITS.name);
+      if (!name) continue;
+      ls.push({
+        id: str(l.id, 48) || "m" + (ls.length + 1), name: name,
+        color: hexColor(l.color, "#ffd166"),
+        dir: MARKS_DIRECTIONS.indexOf(String(l.dir)) >= 0 ? String(l.dir) : "top",
+        active: l.active !== false, group: ids.has(String(l.group)) ? String(l.group) : out.groups[0].id
+      });
+      if (ls.length >= MARKS_LIMITS.labels) break;
+    }
+    out.labels = ls;
   }
   return out;
 }
 
-/** 配置体积（写入前给 UI 看）：UTF-8 字节。 */
 export function marksConfigBytes(cfg) {
-  try {
-    return new TextEncoder().encode(JSON.stringify(cfg)).length;
-  } catch (e) {
-    return JSON.stringify(cfg || {}).length;
-  }
+  try { return new TextEncoder().encode(JSON.stringify(cfg)).length; }
+  catch (e) { return JSON.stringify(cfg || {}).length; }
 }
 
-/** 按配置顺序拿 active 标签；不存在/停用的 id 丢掉。 */
+/** 固定顺序的已启用标签（3.1 永远返回 FIXED_STATUS_LABELS，不看 room metadata）。 */
 export function activeMarkLabels(cfg) {
-  const c = normalizeMarksConfig(cfg);
-  return c.labels.filter(function (l) { return l.active; });
+  void cfg;
+  return defaultMarksConfig().labels.filter(function (l) { return l.active; });
+}
+
+/** 固定状态表；用于选择器。 */
+export function fixedStatusLabels() {
+  return FIXED_STATUS_LABELS.map(function (l) { return { id: l.id, name: l.name, color: l.color }; });
+}
+
+function charWidth(ch, f) { return ch.charCodeAt(0) > 255 ? f * 1.05 : f * 0.62; }
+function textWidth(name, f) {
+  let w = 0;
+  for (const ch of String(name)) w += charWidth(ch, f);
+  return w;
 }
 
 /**
- * 计算挂在某个 token 上的一组标签的文字块位置（场景绝对坐标）。
- * token 形状：{ position:{x,y}, width, height, scale:{x,y} }（OBR IMAGE item）。
- * labels：要显示在 token 上的标签（通常按 cfg.labels 顺序传入；只传已挂上的）。
- * cfg：归一化后的配置。
- * 返回：[{ id, name, color, direction, x, y, width, height, fontSize, stroke, opacity }]
- * 其中 x/y 是 TEXT item 的中心（OBR 文字位置按中心）。
+ * 固定三列方案的总列宽：取所有 12 个固定状态里最宽的文字，给文字留左右 6px 内边距。
+ * 用全量标签（不是当前已挂的）计算 → 增减状态不会让整块左右跳。
+ */
+export function markColumnWidth() {
+  let max = 0;
+  for (const l of FIXED_STATUS_LABELS) max = Math.max(max, textWidth(l.name, MARK_LAYOUT.fontSize));
+  return Math.max(40, Math.ceil(max) + 12);
+}
+
+/** 圆角矩形折线点（以中心为原点）。CURVE item 的 position 放在矩形中心。 */
+export function roundedRectPoints(width, height, radius, segments) {
+  const w = Math.max(0, Number(width) || 0);
+  const h = Math.max(0, Number(height) || 0);
+  const r = Math.max(0, Math.min(Number(radius) || 0, Math.min(w, h) / 2));
+  const perArc = Math.max(2, Math.round((segments || 24) / 4));
+  const x0 = -w / 2, y0 = -h / 2;
+  const pts = [];
+  function arc(cx, cy, a0, a1) {
+    for (let i = 0; i <= perArc; i++) {
+      const a = a0 + (a1 - a0) * (i / perArc);
+      pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r });
+    }
+  }
+  arc(x0 + r, y0 + r, Math.PI, Math.PI * 1.5);
+  arc(x0 + w - r, y0 + r, -Math.PI / 2, 0);
+  arc(x0 + w - r, y0 + h - r, 0, Math.PI / 2);
+  arc(x0 + r, y0 + h - r, Math.PI / 2, Math.PI);
+  return pts;
+}
+
+/**
+ * 计算挂在 token 上的状态的固定排版。
+ *   · 全部归到 token 右上角（inside：top + margin / right - margin），从左上到右下按
+ *     FIXED_STATUS_LABELS 的顺序 rows 填充、最多 3 列；
+ *   · 第 cols 列：列宽 markColumnWidth()，列中心 = blockLeft + c*(colW+gapX)+colW/2；
+ *   · 同一行的框顶边对齐；同一列所有文字/框的几何中心都在该列中心的竖直线上。
+ * 返回（按固定状态顺序）：
+ *   { id, name, color, x, y（框中心，也是文字框中心）, textX, textY（TEXT 左上角）,
+ *     width, height, fontSize, radius, borderWidth, boxFillOpacity, boxStrokeOpacity }
  */
 export function layoutMarkLabels(token, labels, cfg) {
-  const c = normalizeMarksConfig(cfg);
-  const list = (Array.isArray(labels) ? labels : []).filter(function (l) {
-    return l && typeof l === "object" && l.name;
-  }).map(function (l, i) {
-    return {
-      id: l.id == null ? String(i) : String(l.id),
-      name: str(l.name, MARKS_LIMITS.name) || "?",
-      dir: MARKS_DIRECTIONS.indexOf(l.dir) >= 0 ? l.dir : "top",
-      color: hexColor(l.color, "#ffd166")
-    };
+  void cfg;
+  const raw = Array.isArray(labels) ? labels.filter(function (l) { return l && typeof l === "object"; }) : [];
+  const byId = {};
+  for (const l of raw) if (l.id != null) byId[String(l.id)] = l;
+  /* 强制固定顺序，既保证三列的阅读顺序不受调用方顺序影响，也拒绝已删除的状态。 */
+  const list = FIXED_STATUS_LABELS.filter(function (d) { return byId[d.id]; }).map(function (d) {
+    const got = byId[d.id];
+    return { id: d.id, name: d.name, color: d.color };
   });
+  if (!list.length) return [];
   const pos = token && isObj(token.position) ? token.position : {};
   const sc = token && isObj(token.scale) ? token.scale : {};
-  const cx = num(pos.x, 0);
-  const cy = num(pos.y, 0);
+  const cx = num(pos.x, 0), cy = num(pos.y, 0);
   const tw = Math.max(1, Math.abs(num(token && token.width, 100) * num(sc.x, 1)));
   const th = Math.max(1, Math.abs(num(token && token.height, 100) * num(sc.y, 1)));
-  const f = c.textSize;
-  const lineH = Math.max(1, Math.ceil(f * 1.4));
-  const gap = Math.max(2, Math.round(f * 0.28));
-  const byDir = { top: [], bottom: [], left: [], right: [] };
-  for (const l of list) byDir[l.dir].push(l);
+  const S = MARK_LAYOUT;
+  const colW = markColumnWidth();
+  const cols = Math.max(1, Math.min(S.columns, list.length));
+  const blockW = cols * colW + (cols - 1) * S.gapX;
+  const right = cx + tw / 2 - S.margin;
+  const top = cy - th / 2 + S.margin;
+  const left = right - blockW;
   const out = [];
-  function widthFor(name) {
-    // 中文按近似 1.05 个字宽，英文数字窄一点；留 12px 内边距。
-    let w = 0;
-    for (const ch of String(name)) w += ch.charCodeAt(0) > 255 ? 1.05 : 0.62;
-    return Math.max(32, Math.ceil(w * f) + 12);
-  }
-  for (const l of list) {
-    const same = byDir[l.dir];
-    const i = same.indexOf(l);
-    const w = widthFor(l.name);
-    let x = cx;
-    let y = cy;
-    if (l.dir === "top") {
-      y = cy - th / 2 - gap - lineH / 2 - i * (lineH + gap);
-    } else if (l.dir === "bottom") {
-      y = cy + th / 2 + gap + lineH / 2 + i * (lineH + gap);
-    } else if (l.dir === "left") {
-      x = cx - tw / 2 - gap - w / 2;
-      y = cy + (i - (same.length - 1) / 2) * (lineH + gap);
-    } else {
-      x = cx + tw / 2 + gap + w / 2;
-      y = cy + (i - (same.length - 1) / 2) * (lineH + gap);
-    }
+  for (let i = 0; i < list.length; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const centerX = left + col * (colW + S.gapX) + colW / 2;
+    const centerY = top + row * (S.boxHeight + S.gapY) + S.boxHeight / 2;
     out.push({
-      id: l.id, name: l.name, color: l.color, direction: l.dir,
-      x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100,
-      width: w, height: lineH,
-      fontSize: f, stroke: c.stroke, opacity: c.opacity
+      id: list[i].id, name: list[i].name, color: list[i].color,
+      x: Math.round(centerX * 100) / 100, y: Math.round(centerY * 100) / 100,
+      textX: Math.round((centerX - colW / 2) * 100) / 100,
+      textY: Math.round((centerY - S.boxHeight / 2) * 100) / 100,
+      width: colW, height: S.boxHeight,
+      fontSize: S.fontSize, radius: S.radius, borderWidth: S.borderWidth,
+      boxFillOpacity: S.boxFillOpacity, boxStrokeOpacity: S.boxStrokeOpacity,
+      columns: cols, columnIndex: col, rowIndex: row
     });
   }
   return out;
 }
 
-/** 从场景 items 里读某 token 已挂的标签 id（按出现顺序去重；metadata 必须带 KEY_MARK_ITEM）。 */
+/** 读某 token 的已挂状态 id（v1 TEXT 与 v2 CURVE/TEXT 都认；每个标签只算一次，返回固定顺序）。 */
 export function attachedMarkIds(items, tokenId) {
-  const out = [];
-  const seen = {};
+  const found = {};
   for (const it of Array.isArray(items) ? items : []) {
-    if (!it || it.type !== "TEXT" || it.attachedTo !== tokenId) continue;
+    if (!it || it.type !== "TEXT" && it.type !== "CURVE") continue;
+    if (String(it.attachedTo || "") !== String(tokenId)) continue;
     const m = it.metadata ? it.metadata[KEY_MARK_ITEM] : null;
     if (!isObj(m) || String(m.tokenId || "") !== String(tokenId)) continue;
     const id = String(m.labelId || "");
-    if (!id || seen[id]) continue;
-    seen[id] = true;
-    out.push(id);
+    if (!id) continue;
+    found[id] = true;
   }
-  return out;
+  return FIXED_STATUS_LABELS.filter(function (d) { return found[d.id]; }).map(function (d) { return d.id; });
 }
 
-/** 把「当前已挂的 id 集」映射成布局输入：只留 cfg 中仍 active 的标签，按配置顺序。 */
+/** 已挂 id 集 → 固定顺序的标签数组（不认 room 配置里自定义/已停用的项）。 */
 export function labelsForAttached(cfg, attachedIds) {
-  const c = normalizeMarksConfig(cfg);
+  void cfg;
   const has = {};
   for (const id of Array.isArray(attachedIds) ? attachedIds : []) has[String(id)] = true;
-  return c.labels.filter(function (l) { return l.active && has[l.id]; });
+  return FIXED_STATUS_LABELS.filter(function (d) { return has[d.id]; }).map(function (d) {
+    return { id: d.id, name: d.name, color: d.color };
+  });
 }
 
-/** 选择器用的状态：{ labelId: true }（多选里只要有任何一枚有，可按需在外层决定）。 */
 export function markStateByToken(items, tokenId) {
   const out = {};
   for (const id of attachedMarkIds(items, tokenId)) out[id] = true;

@@ -1,5 +1,26 @@
 /* 4eNEXT to owlbear · background 分段：启动 / 调试钩子（由 dev/build-background.mjs 按文件名顺序拼接；不要直接加载本段） */
 /* ---- 10. 启动：工具栏 ×4 / 右键 / 浮动按钮 / 各频道订阅 ---- */
+/* v3.1 性能：每个弹窗已打包为一个 ESM（assets/bundles/*.js）；后台启动时并行预热最常用的
+ * info（角色卡速览）与 hp-edit（血条窗），之后再预热其它弹窗。全用 ?v=PLUGIN_VERSION，
+ * 不 await、失败静默，不阻塞工具栏 / 右键注册。 */
+var WARM_CORE = ["assets/bundles/info.js", "assets/bundles/hp-edit-page.js", "data/card-index.js"];
+var WARM_REST = [
+  "assets/bundles/panel.js", "assets/bundles/marks-picker-page.js", "assets/bundles/bind.js",
+  "assets/bundles/settings-page.js", "assets/bundles/initiative-page.js", "assets/bundles/dice-page.js",
+  "assets/bundles/dice-history-page.js", "assets/bundles/effect-page.js", "assets/bundles/button.js"
+];
+function warmPageBundles(rels) {
+  try {
+    var v = "?v=" + encodeURIComponent(PLUGIN_VERSION);
+    for (var i = 0; i < rels.length; i++) {
+      var u = pageUrl(rels[i]) + v;
+      try {
+        var p = fetch(u, { cache: "force-cache" });
+        if (p && typeof p.catch === "function") p.catch(function () { /* 预热失败静默 */ });
+      } catch (e) { /* 忽略 */ }
+    }
+  } catch (e2) { /* 忽略 */ }
+}
 async function boot() {
   if (booted) return;
   booted = true;
@@ -8,6 +29,7 @@ async function boot() {
   pageLog("info", "OBR.onReady 触发；插件 v" + PLUGIN_VERSION + "；BASE=" + BASE);
   try { roomAuditLog(await OBR.room.getMetadata(), {}); } catch (eAudit) { /* 忽略 */ }
   pageLog("info", "OBR.isAvailable=" + String(OBR.isAvailable) + "；isReady=" + String(OBR.isReady));
+  try { warmPageBundles(WARM_CORE); } catch (eWarm) { /* 忽略 */ }
 
   bootStatus.tool = await attempt("注册工具栏按钮 (OBR.tool.create ×4)", registerTools);
 
@@ -215,9 +237,6 @@ async function boot() {
   await attempt("订阅 " + CH_OPEN_SETTINGS + "（浮动按钮 → 设置）", function () {
     OBR.broadcast.onMessage(CH_OPEN_SETTINGS, function () { void openWinOrNotify("settings", "右下角设置按钮"); });
   });
-  await attempt("订阅 " + CH_OPEN_MARKS + "（打开状态配置）", function () {
-    OBR.broadcast.onMessage(CH_OPEN_MARKS, function () { void openWinOrNotify("marks", "状态配置"); });
-  });
   await attempt("订阅 " + CH_MARKS_CHANGED + "（状态配置变更 → 重排）", function () {
     OBR.broadcast.onMessage(CH_MARKS_CHANGED, function () { scheduleMarksSync(); });
   });
@@ -259,35 +278,8 @@ async function boot() {
   await watchLocalBars();
   scheduleBars();
 
-  /* v1.8.9：串行预热速览（info）会用到的静态资源，让首次 / 后续打开 iframe 直接命中 HTTP 缓存。
-   * 启动 1500ms 后开始、不 await、失败静默（离线 / 网络慢不影响启动）；URL 带与页面一致的 ?v=。 */
-  setTimeout(function () {
-    var v = "?v=" + encodeURIComponent(PLUGIN_VERSION);
-    var list = [
-      pageUrl("info.html"),
-      pageUrl("assets/ui.css") + v,
-      pageUrl("assets/glance.css") + v,
-      pageUrl("assets/info.js") + v,
-      pageUrl("assets/common.js"),
-      pageUrl("assets/window.js"),
-      pageUrl("assets/glance.js") + v,
-      pageUrl("assets/track.js") + v,
-      pageUrl("vendor/obr-sdk.js"),
-      pageUrl("data/rules.js"),
-      pageUrl("data/card-index.js") + v
-    ];
-    var i = 0;
-    function next() {
-      if (i >= list.length) return;
-      var url = list[i++];
-      try {
-        var p = fetch(url, { cache: "force-cache" });
-        if (p && typeof p.then === "function") p.then(next, next);
-        else next();
-      } catch (e) { next(); }
-    }
-    try { next(); } catch (e) { /* 静默 */ }
-  }, 1500);
+  /* v3.1：启动 700ms 后再并行预热其它已打包弹窗（旧版是 1.5s 后串行拉 11 个未打包模块）。 */
+  setTimeout(function () { warmPageBundles(WARM_REST); }, 700);
 
   var mark = function (v) { return v ? "✓" : "✗"; };
   var okLine = "4eNEXT to owlbear v" + PLUGIN_VERSION + " 已加载：工具栏×4 " + mark(bootStatus.tool) +

@@ -1,6 +1,6 @@
 # 开发笔记 / NOTES
 
-> 维护口径（2026-12 更新，对应 v3.0.0）。**运行插件不需要本文件。**
+> 维护口径（2026-12-23 更新，对应 v3.1.0）。**运行插件不需要本文件。**
 > v1.x 的逐版本细节、踩坑过程已收进 `CHANGELOG.md`；这里只留当前仍然有效的约束、常数位置和排查入口。
 > 3.0 计划见工作区 `docs/3.0-handoff.md` / `docs/3.0-plan.md`（不在本仓库里）。
 
@@ -10,7 +10,8 @@
 根目录    *.html（各窗口页面） / manifest.json + manifest.relative.json / 图标
 assets/   所有 JS/CSS；background/*.js 是后台源码分段（按文件名固定顺序），
           background.core.js 是构建生成的整份兼容源，background.bundle.js 是浏览器加载的产物
-          info/glance/track/hp-edit/initiative/dice*/portal* 等页面脚本为 ES 模块
+          info/glance/track/hp-edit/initiative/dice*/portal* 等页面脚本为 ES 模块（源码）
+          bundles/*.js 是 dev/build-pages.mjs 用 esbuild 生成的页面入口单文件（HTML 实际加载的）
 data/     rules.js（离线规则索引：HP / 防御 / 先攻 / 速度）与 card-index.js（威能/专长索引）
 vendor/   obr-sdk.js（Owlbear SDK，已内嵌，离线可用）
 samples/  sample-card.json（示例角色卡，自测兜底用）
@@ -21,12 +22,13 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 ## 改代码的注意事项
 
 1. 改后台逻辑请改 `assets/background/*.js` 分段后运行 `node dev/build-background.mjs`（必须重建 bundle）：它会按文件名顺序拼接并生成 `assets/background.core.js` 与 `assets/background.bundle.js`，不要直接改生成物，否则会被覆盖。
-2. 改完跑 `node dev/selftest.mjs`（现在是 **14 条自测**：check / test-background / test-initiative / test-track / test-dice / test-geometry / test-import / test-glance2 / test-portal / check-syntax / test-v3 / test-v3-hp / test-v3-bind / test-v3-cleanup），必须 **14/14、exit 0**。`dev/check.mjs` 会额外 spawn `dev/test-info-click.mjs` 与 `dev/test-cards.mjs`。
-3. `manifest.json` 的 `description` 不能超过 128 字符；**manifest 不要加 `action` 字段**（实测会导致加载失败）；仓库根必须有 `.nojekyll`。
-4. **数据键名不要改**（`com.4enext-owlbear/hp`、`/init`、`/combat`、`/cardId`、`/in-init` 等），改了旧存档会丢。新键命名沿用 `NS + "/..."`。
-5. `dev/fixtures/`（真实角色卡样例）与 `dev/certs/`（本地证书）永不提交、不进发布包。
-6. 右键菜单 **不要用 token metadata 做 filter 条件**：OBR 对「键缺失」/嵌套 key 的过滤在各端表现不一致，曾导致玩家整套先攻菜单消失。菜单只按 `type=IMAGE`/`layer`/`roles` 过滤，状态在 `onClick` 里判断并提示。
-7. 所有静态资源引用都要带 `?v=<PLUGIN_VERSION>` 做缓存穿透（HTML、页面 `import`、CSS）。
+2. 改页面脚本后运行 `node dev/build-pages.mjs` 重建 `assets/bundles/*.js`（首次 `cd dev; npm install`，只装开发依赖 esbuild；也可用 `ESBUILD_BINARY` 指原生二进制）。HTML 的 script / modulepreload 已经指向 `assets/bundles/<entry>.js`。`data/card-index.js` 仍是运行时按需动态加载，不进入口 bundle。
+3. 改完跑 `node dev/selftest.mjs`（现在是 **14 条自测**：check / test-background / test-initiative / test-track / test-dice / test-geometry / test-import / test-glance2 / test-portal / check-syntax / test-v3 / test-v3-hp / test-v3-bind / test-v3-cleanup），必须 **14/14、exit 0**。`dev/check.mjs` 会额外 spawn `dev/test-info-click.mjs` 与 `dev/test-cards.mjs`。
+4. `manifest.json` 的 `description` 不能超过 128 字符；**manifest 不要加 `action` 字段**（实测会导致加载失败）；仓库根必须有 `.nojekyll`。
+5. **数据键名不要改**（`com.4enext-owlbear/hp`、`/init`、`/combat`、`/cardId`、`/in-init` 等），改了旧存档会丢。新键命名沿用 `NS + "/..."`。
+6. `dev/fixtures/`（真实角色卡样例）与 `dev/certs/`（本地证书）永不提交、不进发布包。
+7. 右键菜单 **不要用 token metadata 做 filter 条件**：OBR 对「键缺失」/嵌套 key 的过滤在各端表现不一致，曾导致玩家整套先攻菜单消失。菜单只按 `type=IMAGE`/`layer`/`roles` 过滤，状态在 `onClick` 里判断并提示。
+8. 所有静态资源引用都要带 `?v=<PLUGIN_VERSION>` 做缓存穿透（HTML、源码 `import`、CSS）；bundle 文件名固定，跟 HTML 的 `?v=` 一起换缓存。
 
 ## 关键常数在哪
 
@@ -36,9 +38,9 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 | `hp-edit` 血条编辑窗 | `hp-edit.html` / `assets/hp-edit-page.js` / `assets/hp-edit-core.js`（表单、写入校验、权限/可见性判断、首屏 token 数据）；后台打开/跟随逻辑在 `assets/background/20-windows.js` 的 hpEdit 段 |
 | 先攻条尺寸 | `assets/background/20-windows.js` 的 `STRIP_H_ALLOWED` / `stripSizeFor`（折叠 120×40，展开 720×170/180/200，仅视口太窄时缩到下限）；页面只发 `{op:"size"}` 与指针位移，后台用同一 popover id 重开 |
 | 骰子动画手感 | `assets/dice-core.js` 的 `FX_*` 时间/尺寸常数 + `assets/ui.css` 末尾 `@keyframes fx-*` |
-| 窗口默认尺寸 | `assets/background/20-windows.js` 的 `WINS` 表（各 popover 的默认宽高/注册，含 marks） |
+| 窗口默认尺寸 | `assets/background/20-windows.js` 的 `WINS` 表（各 popover 的默认宽高/注册；v3.1 已无 marks 配置窗） |
 | 速览布局/掩码 | `assets/glance.js`（`renderGlanceHTML` / `deriveGlance`）、`assets/glance.css`、`assets/info.js`（自动高度、窗口模式、掩码开关） |
-| 状态挂载 | `assets/marks-core.js`（配置/布局纯函数）、`assets/marks-page.js` + `marks.html`（GM 配置）、`assets/marks-picker-page.js` + `marks-picker.html`（右键选择器）、`assets/marks.css` |
+| 状态挂载 | `assets/marks-core.js`（固定 12 状态 / 右上角三列布局 / 圆角矩形点集）、`assets/marks-picker-page.js` + `marks-picker.html`（嵌在右键菜单里的选择器）、`assets/marks.css`；后台同步 / 旧 TEXT 补框在 `assets/background/80-marks-diag.js` 的 `syncMarksScene` |
 
 ## 数据键（v2.5 起）
 
@@ -56,8 +58,8 @@ docs/     NOTES.md（本文件）、COMPARE-FULL-SUITE.md（与 Full Suite 的�
 | `.../in-init` | token metadata | 「已在先攻」布尔镜像（右键菜单互斥用；GM 写全桌、玩家写自己） |
 | `.../init-preset` | token metadata | 血条窗「先攻」预设（= 先攻加值） |
 | `.../init-bonus` | token metadata | v3.0 独立先攻加值缓存 `{v:1,bonus,cardId,updatedAt}`；移出/解绑后重新加入用它兜底 |
-| `.../marks` | room metadata（满则 scene） | v3.0 状态挂载配置（`{v:1,textSize,opacity,stroke,groups,labels,updatedAt}`，默认约 1.4KB） |
-| `.../mark` | TEXT item metadata | v3.0 状态挂载项 `{v:1,tokenId,labelId,name,direction,color,size,opacity,stroke,updatedAt}`；item `attachedTo` token |
+| `.../marks` | room metadata（满则 scene） | v3.0 的旧状态配置（**v3.1 起不再读取 / 不再写入**；可留作历史，不影响固定 12 状态） |
+| `.../mark` | CURVE / TEXT item metadata | v3.1 状态项 `{v:2,kind:"box"|"text",tokenId,labelId,name,color,size,updatedAt}`；同一状态 = 一个同色 CURVE 圆角框 + 一个 TEXT，均 `attachedTo` token。旧 v1 TEXT 仍可识别，sync 时自动补框并升 v2 |
 | `.../portal` 等 | token / scene metadata | 传送门 |
 | `4enext/dice-history/<roomId>` | localStorage | 骰子记录（≤100 条，按房间隔离）；旧房间 `com.4enext-owlbear/rolls` 只作迁移残留 |
 | `4enext/init-backup/<roomId>` | localStorage | 旧先攻名单迁移前备份 |

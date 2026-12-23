@@ -11,8 +11,6 @@ var WINS = {
 
   settings: { id: ID_SETTINGS_WIN, url: URL_SETTINGS, width: 860, height: 620 },
 
-  marks: { id: ID_MARKS, url: URL_MARKS, width: 580, height: 660 },
-
   hpEdit: { id: ID_HP_EDIT, url: URL_HP_EDIT, width: HPE_W, height: HPE_H },
 
   portalEdit: { id: ID_PORTAL_EDIT, url: URL_PORTAL_EDIT, width: PORTAL_EDIT_W, height: PORTAL_EDIT_H },

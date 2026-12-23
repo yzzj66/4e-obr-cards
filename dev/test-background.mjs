@@ -570,7 +570,7 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
   if (liveOf(TOKEN2).length) bad("hp-bar/enabled=false 后血条没有被移除：" + liveOf(TOKEN2).length + " 件");
   else ok("hp-bar/enabled=false → 本地血条被移除（一件不留）");
 
-  /* ---- 右键：血条两项 + 编辑血条（Boss 两项已删） ---- */
+  /* ---- 右键：v3.1 精简后只有 9 项（去掉绑定三个子入口 / 编辑血条 / 其它旧项） ---- */
   const menusV16 = all("contextMenu.create").map((c) => c[1]);
   const menuById = (id) => menusV16.filter((m) => m.id === id)[0] || null;
   const addMenu = menuById("com.4enext-owlbear/hpbar-add");
@@ -583,11 +583,13 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
   } else if (!addMenu.icons[0].filter.some || addMenu.icons[0].filter.some[0].operator !== "!=" ||
     !removeMenu.icons[0].filter.some || removeMenu.icons[0].filter.some[0].value !== true) {
     bad("血条菜单的 filter 不对（添加要 != true、移除要 == true）");
-  } else if (menusV16.length !== 13) {
-    bad("右键菜单总数不是 13（3.0 新增绑定并加入先攻 / 修复绑定 / 解除绑定 / 状态）：" + menusV16.length);
+  } else if (menusV16.length !== 9) {
+    bad("v3.1 右键菜单总数不是 9：" + menusV16.length + " → " + menusV16.map((m) => m.id).join(", "));
+  } else if (menusV16.some((m) => /\/(bind-join-menu|bind-heal-menu|bind-unbind-menu|hpbar-edit)$/.test(String(m.id)))) {
+    bad("v3.1 还在右键菜单里残留臃肿入口：" + menusV16.map((m) => m.id).join(", "));
   } else {
-    ok("右键 13 项：绑定 / 绑定并加入先攻 / 修复绑定 / 解除绑定 / 状态 / 加入先攻 ×2 / 移出先攻 / 添加 · 移除血条 / 编辑血条 / 编辑传送门 / 速览；" +
-      "**没有**「显示为 Boss」「隐藏 Boss」（v1.7.9 已删），filter 用 != 覆盖 undefined 与 false");
+    ok("v3.1 右键 9 项：绑定 / 状态 / 加入先攻 ×2 / 移出先攻 / 添加 · 移除血条 / 编辑传送门 / 速览；" +
+      "**没有**绑定并加入先攻 / 修复绑定 / 解除绑定 / 编辑血条（已按要求精简），filter 用 != 覆盖 undefined 与 false");
   }
 
   if (addMenu) {
@@ -1678,24 +1680,13 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     if (hpOpens().length === h0) bad("取消选中再重新选中同一枚 token 时没有重新弹编辑窗（记忆应该清掉）");
     else ok("v1.7.7：取消选中后记忆清空 → 重新选中同一枚 token 会再弹一次");
 
-    /* ⑧ 右键「编辑血条」：不看选中，直接开这枚 token 的编辑窗，且**不改开关** */
+    /* ⑧ v3.1：右键「编辑血条」已按用户反馈移除；有血条的 token 选中即自动弹窗（上面的 ②③⑦ 已覆盖）。
+     *    血条编辑窗仍然只读 token、不改开关：onHpBarEdit 保留给自动弹窗 / 其它入口调用。 */
     const editMenu = all("contextMenu.create").map((c) => c[1]).filter((m) => m.id === "com.4enext-owlbear/hpbar-edit")[0];
-    if (!editMenu) bad("右键菜单没有「编辑血条」（关掉自动弹的窗之后就没入口再改了）");
-    else if (!editMenu.icons[0] || editMenu.icons[0].label !== "编辑血条") bad("「编辑血条」文案不对：" + JSON.stringify(editMenu.icons[0] && editMenu.icons[0].label));
-    else if (!editMenu.icons[0].filter.some || editMenu.icons[0].filter.some[0].value !== true) {
-      bad("「编辑血条」的 filter 不对（应该只在 hp-bar/enabled === true 时出现）");
-    } else {
-      selection = [];
-      h0 = hpOpens().length;
-      const beforeMeta = JSON.stringify(flagTok.metadata);
-      await editMenu.onClick({ items: [flagTok] });
-      await sleep(180);
-      const mWin = hpOpens()[hpOpens().length - 1];
-      if (hpOpens().length === h0) bad("右键「编辑血条」没有打开编辑窗");
-      else if (!mWin || !new RegExp("\\?item=" + FLAG_ID + "&session=").test(mWin.url)) bad("「编辑血条」开错 token 了：" + (mWin && mWin.url));
-      else if (JSON.stringify(flagTok.metadata) !== beforeMeta) bad("「编辑血条」偷偷改了 token 元数据（它只该开窗）");
-      else ok("右键「编辑血条」→ 不看选中直接打开这枚 token 的编辑窗，且不改开关");
-    }
+    const allMenuIds = all("contextMenu.create").map((c) => c[1]).map((m) => String(m.id));
+    if (editMenu) bad("v3.1 右键仍有「编辑血条」（用户要求从菜单栏去掉）");
+    else if (allMenuIds.some((id) => /bind-(join|heal|unbind)-menu$/.test(id))) bad("v3.1 右键仍有绑定相关的三个子入口");
+    else ok("v3.1 右键已移除「编辑血条」/「绑定并加入先攻」/「修复卡片绑定」/「解除卡片绑定」；选中带血条 token 仍自动弹编辑窗");
 
     /* ⑨ v1.8.4：「移除血条组件」写 enabled=false 后，即使 hp 数据还在也不再自动弹窗（真机 bug） */
     const REMOVED_ID = "tok-auto-removed";
@@ -1947,7 +1938,7 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     } else ok("Boss 锁：locked → 非城主只读（藏保存 + 提示「已锁定」）、城主照常能改；页面真的接了这条判定");
   }
 
-  /* ---- v3.0：状态挂载 syncMarksScene（读配置 → 重排 TEXT → 停用后清理） ---- */
+  /* ---- v3.1：状态挂载 syncMarksScene（固定 12 状态 / 右上角三列 / 旧 TEXT 补圆角框） ---- */
   if (BG.syncMarksScene) {
     const MK = "com.4enext-owlbear/marks";
     const MI = "com.4enext-owlbear/mark";
@@ -1958,37 +1949,56 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     sceneItems.push(markToken);
     const markItem = {
       id: "v3-mark-item", type: "TEXT", attachedTo: "v3-mark-token", visible: true, locked: true,
-      position: { x: 0, y: 0 }, metadata: { [MI]: { v: 1, tokenId: "v3-mark-token", labelId: "a", name: "旧" } },
+      position: { x: 0, y: 0 }, metadata: { [MI]: { v: 1, tokenId: "v3-mark-token", labelId: "stun", name: "旧" } },
       text: { plainText: "旧", type: "PLAIN", width: "AUTO", height: "AUTO", style: { fontSize: 16 } }
     };
     sceneItems.push(markItem);
+    /* 故意放一份 3.0 的旧自定义配置（自己起的名字 / 22 号字 / left）：3.1 必须完全忽略它，用固定 14 号字。 */
     const mkCfg = {
       v: 1, textSize: 22, opacity: 0.88, stroke: 2.5, updatedAt: Date.now(),
       groups: [{ id: "g", name: "状态" }],
-      labels: [{ id: "a", name: "目盲", dir: "top", color: "#ffd166", active: true, group: "g" },
-        { id: "b", name: "倒地", dir: "bottom", color: "#7aa2f7", active: true, group: "g" }]
+      labels: [{ id: "a", name: "自己改的状态", dir: "left", color: "#123456", active: true, group: "g" }]
     };
     roomMeta[MK] = mkCfg;
     await BG.syncMarksScene();
     const afterSync = sceneItems.filter((it) => it.id === "v3-mark-item")[0];
-    if (afterSync && afterSync.text && afterSync.text.plainText === "目盲" &&
-      afterSync.text.style && afterSync.text.style.fillColor === "#ffd166" &&
-      afterSync.text.style.fontSize === 22 && afterSync.position.y < 110 &&
-      afterSync.metadata[MI] && afterSync.metadata[MI].labelId === "a" &&
+    const marksNow = sceneItems.filter((it) => it && it.metadata && it.metadata[MI] &&
+      it.metadata[MI].tokenId === "v3-mark-token");
+    const boxNow = marksNow.filter((it) => it.type === "CURVE" && it.metadata[MI].kind === "box")[0];
+    const exp = MarksCore.layoutMarkLabels(markToken, [MarksCore.defaultMarksConfig().labels.filter((l) => l.id === "stun")[0]], MarksCore.defaultMarksConfig())[0];
+    if (afterSync && afterSync.text && afterSync.text.plainText === "晕眩" &&
+      afterSync.text.style && afterSync.text.style.fillColor === "#f4a261" &&
+      afterSync.text.style.fontSize === 14 && afterSync.text.style.fontWeight === 700 &&
+      afterSync.metadata[MI] && afterSync.metadata[MI].labelId === "stun" &&
+      afterSync.metadata[MI].kind === "text" && afterSync.metadata[MI].v === 2 &&
+      afterSync.position && Math.abs(afterSync.position.x - exp.textX) < 0.01 &&
+      Math.abs(afterSync.position.y - exp.textY) < 0.01 &&
       afterSync.layer === "TEXT" && afterSync.disableHit === true && afterSync.locked === true) {
-      ok("v3.0：syncMarksScene 按配置重写 TEXT item（文字/颜色/字号/方向位置 / KEY_MARK_ITEM / 不可点）");
+      ok("v3.1：旧 v1 TEXT 被保留并重排（文字 / 固定色 / 14 号 / 中轴坐标 = textX,textY / 元数据 v2 / 不可点）");
     } else {
-      bad("v3.0：syncMarksScene 没有正确重排已挂标签：" + JSON.stringify(afterSync));
+      bad("v3.1：旧 TEXT 没有按固定排版重排：" + JSON.stringify(afterSync));
     }
-    roomMeta[MK] = Object.assign({}, mkCfg, {
-      labels: [{ id: "a", name: "目盲", dir: "top", color: "#ffd166", active: false, group: "g" }]
-    });
+    if (boxNow && boxNow.attachedTo === "v3-mark-token" && boxNow.layer === "TEXT" &&
+      boxNow.disableHit === true && boxNow.locked === true && boxNow.metadata[MI].labelId === "stun" &&
+      Math.abs(boxNow.position.x - exp.x) < 0.01 && Math.abs(boxNow.position.y - exp.y) < 0.01 &&
+      Array.isArray(boxNow.points) && boxNow.points.length >= 20 && marksNow.length === 2) {
+      ok("v3.1：旧 TEXT 自动补上 CURVE 圆角框（中心 = 框 x,y；含圆角点集 + 同色 metadata；共 2 件不重复）");
+    } else {
+      bad("v3.1：没有给旧状态补上圆角框 / 坐标不对：" + JSON.stringify({ boxNow, marksNow: marksNow.length }));
+    }
     await BG.syncMarksScene();
-    if (!sceneItems.some((it) => it.id === "v3-mark-item")) ok("v3.0：标签停用后 syncMarksScene 清理已挂 TEXT item");
-    else bad("v3.0：标签停用后已挂 TEXT item 还在");
+    const again = sceneItems.filter((it) => it && it.metadata && it.metadata[MI] && it.metadata[MI].tokenId === "v3-mark-token");
+    if (again.length === 2 && again.some((it) => it.id === "v3-mark-item")) ok("v3.1：syncMarksScene 幂等（第二次不再重复加框）");
+    else bad("v3.1：重复 sync 产生了重复件：" + again.length);
+    /* token 不在了 → 文字和圆角框一起清理。 */
+    sceneItems = sceneItems.filter((it) => it.id !== "v3-mark-token");
+    await BG.syncMarksScene();
+    if (!sceneItems.some((it) => it.id === "v3-mark-item") && !sceneItems.some((it) => it.type === "CURVE" && it.attachedTo === "v3-mark-token"))
+      ok("v3.1：token 不在场景 → 已挂 TEXT + 圆角框一起清理");
+    else bad("v3.1：token 删除后状态 TEXT 或 圆角框 还在");
     delete roomMeta[MK];
-    sceneItems = sceneItems.filter((it) => it.id !== "v3-mark-token" && it.id !== "v3-mark-item");
-  } else bad("v3.0：background 没暴露 syncMarksScene 测试钩子");
+    sceneItems = sceneItems.filter((it) => it.id !== "v3-mark-item");
+  } else bad("v3.1：background 没暴露 syncMarksScene 测试钩子");
 
   /* ---- v3.0：诊断快照（日志环形缓冲 + 角色/房间/窗口信息） ---- */
   if (BG.buildDiagSnapshot) {

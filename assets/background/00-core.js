@@ -61,7 +61,7 @@ var TOOL_SETTINGS_ID = NS + "/settings-tool";
 var CH_HELLO = NS + "/diag-hello";
 var CH_PING = NS + "/diag-ping";
 var CH_PONG = NS + "/diag-pong";
-var PLUGIN_VERSION = "3.0.0";
+var PLUGIN_VERSION = "3.1.0";
 var localStorageQuotaWarned = false;
 function safeLocalSet(key, value) {
   try { localStorage.setItem(key, value); return true; } catch (e) {

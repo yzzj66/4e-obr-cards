@@ -21,7 +21,7 @@
 import {
   ID_SETTINGS_WIN, PLUGIN_VERSION, onReady, readDiceAnim, readDiceHistAutostart, readStripAutostart,
   writeDiceAnim, writeDiceHistAutostart, writeStripAutostart,
-  getRoomUsage, clearRoomRolls, clearRoomCards, cleanupLegacyRoomData, collectDiagnosticReport, openMarksConfig, esc,
+  getRoomUsage, clearRoomRolls, clearRoomCards, cleanupLegacyRoomData, collectDiagnosticReport, esc,
   readDiceSpeedPref, cycleDiceSpeedPref, readDiceAutoOpenPref, setDiceAutoOpenPref
 } from "./common.js";
 import { createWindow, feedback, closeSelf } from "./window.js";
@@ -344,16 +344,6 @@ if (roomRefreshBtn) {
   roomRefreshBtn.addEventListener("click", function () {
     if (roomOutEl) roomOutEl.textContent = "";
     void renderRoom();
-  });
-}
-
-/* ---------------- v3.0：状态挂载入口 ---------------- */
-const openMarksBtn = document.getElementById("set-open-marks");
-if (openMarksBtn) {
-  openMarksBtn.addEventListener("click", function () {
-    void openMarksConfig().then(function (ok) {
-      if (!ok) feedback("打不开状态配置：后台脚本没有响应", "WARNING");
-    });
   });
 }
 

@@ -3,24 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>状态挂载</title>
-<link rel="stylesheet" href="assets/ui.css?v=3.0.0">
-<link rel="stylesheet" href="assets/marks.css?v=3.0.0">
+<title>状态</title>
+<link rel="stylesheet" href="assets/marks.css?v=3.1.0">
 <style>html,body{background:transparent!important;overflow:hidden}</style>
 </head>
 <body class="marks-picker-body">
-<div class="mp-wrap">
-  <div class="mp-head">
-    <div><b>状态</b><span id="mp-target">读取中…</span></div>
-    <div class="sp"><button class="icon-btn" id="mp-close" title="关闭">✕</button></div>
+<!-- 3.1：这个页面同时用作 OBR contextMenu.embed（嵌入右键菜单，类似 Marked! 的 Mark It）
+     以及没有 embed 时的 popover 兜底。固定 12 个状态 + 搜索；不需要选完再开一个窗口。 -->
+<div class="mp-wrap" id="mp-wrap">
+  <div class="mp-search-row">
+    <input id="mp-search" type="search" placeholder="搜索状态" aria-label="搜索状态" autocomplete="off" spellcheck="false">
   </div>
-  <div class="mp-groups" id="mp-groups"></div>
-  <div class="mp-msg" id="mp-msg"></div>
-  <div class="mp-foot">
-    <button class="btn small" id="mp-edit" type="button">打开状态配置</button>
-    <span id="mp-foot"></span>
-  </div>
+  <div class="mp-groups" id="mp-groups" role="group" aria-label="4E 状态"></div>
+  <div class="mp-msg" id="mp-msg" role="status"></div>
 </div>
-<script type="module" src="assets/marks-picker-page.js?v=3.0.0"></script>
+<script type="module" src="assets/bundles/marks-picker-page.js?v=3.1.0"></script>
 </body>
 </html>

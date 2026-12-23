@@ -17,7 +17,7 @@ import { closeSelf, createWindow, feedback } from "./window.js";
 /* v2.5.8：血条窗里直接记先攻（照 Full Suite：一个数字写进先攻条）。 */
 import {
   addEntry, entryFromItem, readInitiative, setEntryBonus, writeInitiative
-} from "./initiative.js?v=3.0.0";
+} from "./initiative.js?v=3.1.0";
 import {
   HPE_DEF_KEYS, buildHpEditPatch, createHpEditLease, curText, defText, hpEditReadOnly, hpEditView,
   hpPatchEqualsView, maxText, mayEditToken, tempText, writeHpEdit
@@ -509,10 +509,25 @@ async function loadInitValue() {
   try {
     var item = state.item || (await readToken());
     var preset = presetOfItem(item);
-    if (preset != null) { els.init.value = String(preset); return; }
     var st = await readInitiative();
     var entry = st.entries.filter(function (e) { return e.tokenId === itemId; })[0];
-    els.init.value = entry && isFinite(Number(entry.init)) ? String(Math.round(Number(entry.init))) : "";
+    if (preset != null) {
+      els.init.value = String(preset);
+      /* v3.1：旧版在「没有预设时显示的是合计」→ 用户把底部合计当成了可保存的先攻；
+       * 如果 token 已经在先攻里但加值与预设不一致，打开编辑窗时顺手把它修回左上角的加值。 */
+      if (entry && Number(entry.bonus) !== preset) {
+        try {
+          var healed = await writeInitiative(setEntryBonus(st, itemId, preset));
+          if (healed && !healed.local) {
+            broadcast(CH_HP_EDIT_SAVED, { itemId: itemId, at: Date.now(), initHealed: true });
+          }
+        } catch (eHeal) { /* 静默：预设仍然保留，下次改先攻时会同步 */ }
+      }
+      return;
+    }
+    /* v3.1：这个框是「先攻加值（预设）」，必须对应卡片左上角的加值；没有预设时显示卡片左上角的 bonus，
+     * 而不是底部合计 init（合计是 d20 + 加值，会被误当成预设）。 */
+    els.init.value = entry && isFinite(Number(entry.bonus)) ? String(Math.round(Number(entry.bonus))) : "";
   } catch (e) { /* 忽略 */ }
 }
 async function commitInit() {
@@ -556,7 +571,7 @@ async function commitInit() {
         synced = true;
       }
     } catch (e1) { /* 先攻写失败不影响预设 */ }
-    note(synced ? "先攻预设 " + val + "（已同步先攻条）" : "先攻预设 " + val + "（加入先攻时使用）", "ok");
+    note(synced ? "先攻加值预设 +" + val + "（已同步卡片左上角）" : "先攻加值预设 +" + val + "（加入先攻时使用）", "ok");
   } catch (e2) {
     note("先攻预设写入失败", "error");
   } finally {

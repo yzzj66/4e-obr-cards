@@ -1,66 +1,70 @@
-// 3.0：右键「状态」打开的选择器（marks-picker.html）。
-// 点标签 = 给这一枚 token 挂上 / 摘掉；多选时整批挂上 / 摘掉，不显示单枚高亮。
-import OBR, { buildText } from "../vendor/obr-sdk.js";
+// 3.1：固定 12 个 4E 状态的选择器（mark-picker.html）。
+// 内嵌在右键菜单（OBR.contextMenu.embed）里，像 Marked! 的 Mark It 一样：搜索 + 两列按钮直接点。
+// 点标签 = 给选中的 token 挂上 / 摘掉；多选时整批挂上 / 摘掉。只保留固定状态，不读 room 配置。
+import OBR, { buildCurve, buildText } from "../vendor/obr-sdk.js";
+import { CH_MARKS_CHANGED, KEY_MARK_ITEM, PLUGIN_VERSION, esc, notify, onReady } from "./common.js";
 import {
-  CH_MARKS_CHANGED, CH_OPEN_MARKS, ID_MARKS_PICKER, KEY_MARKS, KEY_MARK_ITEM, PLUGIN_VERSION,
-  esc, notify, onReady
-} from "./common.js";
-import {
-  activeMarkLabels, attachedMarkIds, labelsForAttached, layoutMarkLabels, normalizeMarksConfig
-} from "./marks-core.js?v=3.0.0";
+  MARK_ITEM_VERSION, attachedMarkIds, defaultMarksConfig, layoutMarkLabels, roundedRectPoints
+} from "./marks-core.js?v=3.1.0";
 
 const params = new URLSearchParams(location.search);
-let tokenIds = String(params.get("tokens") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
-let config = normalizeMarksConfig(null);
+const EMBED = /^(1|true)$/i.test(String(params.get("contextmenu") || ""));
+const explicitIds = String(params.get("tokens") || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+let selectedIds = explicitIds.slice();
+let config = defaultMarksConfig();
 let tokens = [];
 let allItems = [];
 let attached = {}; /* tokenId -> { labelId: true } */
+let role = "";
+let playerId = "";
+let blockedCount = 0;
 let busy = false;
 let renderSeq = 0;
+let filterText = "";
 
+const searchEl = document.getElementById("mp-search");
 const groupsEl = document.getElementById("mp-groups");
-const targetEl = document.getElementById("mp-target");
-const footEl = document.getElementById("mp-foot");
 const msgEl = document.getElementById("mp-msg");
-const closeBtn = document.getElementById("mp-close");
-const editBtn = document.getElementById("mp-edit");
 
-function msg(text) {
-  if (msgEl) msgEl.textContent = text || "";
+if (EMBED && document.body) document.body.classList.add("is-embed");
+
+function msg(text) { if (msgEl) msgEl.textContent = text || ""; }
+function allLabels() { return config.labels; }
+function labelById(id) { return config.labels.filter(function (l) { return l.id === id; })[0] || null; }
+
+function scheduleReload() {
+  if (busy) return;
+  const seq = ++renderSeq;
+  setTimeout(function () {
+    if (seq !== renderSeq || busy) return;
+    void loadAll().then(function () { if (seq === renderSeq) renderAll(); });
+  }, 80);
 }
 
-function capLabel(s) { return s ? String(s) : ""; }
-
 async function loadAll() {
-  try {
-    const room = (await OBR.room.getMetadata()) || {};
-    let scene = {};
-    try { scene = (await OBR.scene.getMetadata()) || {}; } catch (eS) { scene = {}; }
-    const a = room[KEY_MARKS], b = scene[KEY_MARKS];
-    const at = a && typeof a.updatedAt === "number" ? a.updatedAt : -1;
-    const bt = b && typeof b.updatedAt === "number" ? b.updatedAt : -1;
-    config = normalizeMarksConfig(bt > at ? b : (a || b));
-  } catch (e) { config = normalizeMarksConfig(null); }
-  if (!tokenIds.length) {
-    try {
-      const sel = await OBR.player.getSelection();
-      if (sel && sel.length) tokenIds = sel.map(String);
-    } catch (eSel) { /* 忽略 */ }
+  if (!explicitIds.length) {
+    try { selectedIds = ((await OBR.player.getSelection()) || []).map(String); }
+    catch (eSel) { selectedIds = []; }
   }
   try { allItems = (await OBR.scene.items.getItems()) || []; } catch (eItems) { allItems = []; }
+  try { role = await OBR.player.getRole(); } catch (eRole) { role = ""; }
+  try { playerId = await OBR.player.getId(); } catch (ePid) { playerId = ""; }
   const byId = {};
   for (const it of allItems) if (it && it.id) byId[String(it.id)] = it;
-  tokens = tokenIds.map(function (id) { return byId[id]; }).filter(function (it) { return it && it.type === "IMAGE"; });
+  const raw = selectedIds.map(function (id) { return byId[id]; }).filter(function (it) { return it && it.type === "IMAGE"; });
+  const allowed = [];
+  blockedCount = 0;
+  for (const it of raw) {
+    if (role === "GM" || (playerId && it.createdUserId === playerId)) allowed.push(it);
+    else blockedCount++;
+  }
+  tokens = allowed;
   attached = {};
   for (const t of tokens) {
-    const ids = attachedMarkIds(allItems, String(t.id));
     const box = {};
-    for (const id of ids) box[id] = true;
+    for (const id of attachedMarkIds(allItems, String(t.id))) box[id] = true;
     attached[String(t.id)] = box;
   }
-  if (targetEl) targetEl.textContent = tokens.length === 1
-    ? ("目标：" + (tokens[0].name || "未命名 token"))
-    : (tokens.length > 1 ? ("目标：" + tokens.length + " 枚 token（一起挂 / 摘）") : "目标：没有选中 token");
 }
 
 function anyAttached(labelId) {
@@ -73,65 +77,72 @@ function allAttached(labelId) {
   return true;
 }
 
-function renderGroups() {
+function renderAll() {
   if (!groupsEl) return;
+  const q = filterText.trim().toLowerCase();
   if (!tokens.length) {
-    groupsEl.innerHTML = '<div class="mp-empty">没有选中图片 token。<br>关掉这个窗口，在地图上右键 token →「状态」。</div>';
+    groupsEl.innerHTML = "";
+    if (blockedCount > 0) msg("只能给自己创建的 token 挂状态；别人的 token 请让城主操作");
+    else msg("没有选中的图片 token");
     return;
   }
-  const active = activeMarkLabels(config);
-  if (!active.length) {
-    groupsEl.innerHTML = '<div class="mp-empty">当前没有启用的状态标签。<br>点下方「打开状态配置」添加并启用标签。</div>';
+  if (blockedCount > 0) msg("已忽略没有权限的 token（只能操作自己创建的 token）");
+  else if (!busy && !msgEl.textContent) msg("");
+  const shown = allLabels().filter(function (l) { return !q || l.name.toLowerCase().indexOf(q) >= 0; });
+  if (!shown.length) {
+    groupsEl.innerHTML = '<div class="mp-empty">没有匹配的状态</div>';
     return;
   }
-  let html = "";
-  for (const g of config.groups) {
-    const list = active.filter(function (l) { return l.group === g.id; });
-    if (!list.length) continue;
-    html += '<section class="mp-group"><div class="mp-ghead">' + esc(g.name) + '<span>' + list.length + "</span></div><div class=\"mp-chips\">";
-    for (const l of list) {
-      const on = tokens.length === 1 && !!attached[String(tokens[0].id)][l.id];
-      const partial = tokens.length > 1 && anyAttached(l.id) && !allAttached(l.id);
-      html += '<button type="button" class="mp-chip' + (on ? " on" : "") + (partial ? " partial" : "") + '" data-label="' + esc(l.id) +
-        '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(l.name + " · " + (on ? "点击摘掉" : "点击挂上")) + '">' +
-        '<i style="background:' + esc(l.color) + '"></i>' + esc(l.name) + "</button>";
-    }
-    html += "</div></section>";
-  }
-  groupsEl.innerHTML = html;
+  groupsEl.innerHTML = shown.map(function (l) {
+    const on = tokens.length === 1 && !!attached[String(tokens[0].id)][l.id];
+    const partial = tokens.length > 1 && anyAttached(l.id) && !allAttached(l.id);
+    return '<button type="button" class="mp-chip' + (on ? " on" : "") + (partial ? " partial" : "") +
+      '" data-label="' + esc(l.id) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' +
+      esc(l.name + " · " + (on ? "点击摘掉" : "点击挂上")) + '" style="--mc:' + esc(l.color) + '">' +
+      '<i aria-hidden="true"></i><span>' + esc(l.name) + "</span></button>";
+  }).join("");
   Array.prototype.forEach.call(groupsEl.querySelectorAll(".mp-chip"), function (b) {
     b.addEventListener("click", function () { void toggle(b.getAttribute("data-label")); });
   });
 }
 
-function freshId() {
-  try {
-    if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") return "mark-" + crypto.randomUUID();
-  } catch (e) { /* 忽略 */ }
-  return "mark-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 9);
+function markMeta(tokenId, label, layout, kind, prev) {
+  return Object.assign({}, prev && typeof prev === "object" ? prev : {}, {
+    v: MARK_ITEM_VERSION, kind: kind, tokenId: String(tokenId), labelId: label.id, name: label.name,
+    color: layout.color, size: layout.fontSize, updatedAt: Date.now()
+  });
 }
 
-function newMarkItem(token, label, layout) {
-  const meta = {
-    v: 1, tokenId: String(token.id), labelId: label.id, name: label.name,
-    direction: layout.direction, color: layout.color, size: layout.fontSize,
-    opacity: layout.opacity, stroke: layout.stroke, updatedAt: Date.now()
-  };
+function buildTextBox(token, label, layout) {
   return buildText()
-    .plainText(layout.name).textType("PLAIN").textAlign("CENTER").textAlignVertical("MIDDLE")
-    .fontFamily("Roboto, sans-serif").fontSize(layout.fontSize).fontWeight(600)
-    .fillColor(layout.color).fillOpacity(layout.opacity)
-    .strokeColor("#000000").strokeOpacity(0.92).strokeWidth(layout.stroke)
-    .lineHeight(1.05).width(layout.width).height(layout.height)
-    .position({ x: layout.x, y: layout.y })
+    .plainText(label.name).textType("PLAIN").textAlign("CENTER").textAlignVertical("MIDDLE")
+    .fontFamily("Roboto, sans-serif").fontSize(layout.fontSize).fontWeight(700)
+    .fillColor(layout.color).fillOpacity(1)
+    .strokeColor("#000000").strokeOpacity(0).strokeWidth(0)
+    .lineHeight(1.0).padding(0).width(layout.width).height(layout.height)
+    .position({ x: layout.textX, y: layout.textY })
     .layer("TEXT").attachedTo(String(token.id)).locked(true).disableHit(true).visible(true)
     .disableAutoZIndex(true).zIndex(20000)
     .disableAttachmentBehavior(["ROTATION", "SCALE"])
-    .metadata({ [KEY_MARK_ITEM]: meta })
+    .metadata({ [KEY_MARK_ITEM]: markMeta(token.id, label, layout, "text") })
     .build();
 }
 
-function patchExisting(draft, label, layout) {
+function buildBox(token, label, layout) {
+  return buildCurve()
+    .points(roundedRectPoints(layout.width, layout.height, layout.radius, 24))
+    .position({ x: layout.x, y: layout.y })
+    .tension(0).closed(true)
+    .fillColor(layout.color).fillOpacity(layout.boxFillOpacity)
+    .strokeColor(layout.color).strokeOpacity(layout.boxStrokeOpacity).strokeWidth(layout.borderWidth)
+    .layer("TEXT").attachedTo(String(token.id)).locked(true).disableHit(true).visible(true)
+    .disableAutoZIndex(true).zIndex(19990)
+    .disableAttachmentBehavior(["ROTATION", "SCALE"])
+    .metadata({ [KEY_MARK_ITEM]: markMeta(token.id, label, layout, "box") })
+    .build();
+}
+
+function patchTextBox(draft, token, label, layout) {
   if (!draft.text || typeof draft.text !== "object") draft.text = {};
   const t = draft.text;
   t.type = "PLAIN";
@@ -139,30 +150,44 @@ function patchExisting(draft, label, layout) {
   t.width = layout.width;
   t.height = layout.height;
   t.style = Object.assign({}, t.style || {}, {
-    padding: 0, fontFamily: "Roboto, sans-serif", fontSize: layout.fontSize, fontWeight: 600,
+    padding: 0, fontFamily: "Roboto, sans-serif", fontSize: layout.fontSize, fontWeight: 700,
     textAlign: "CENTER", textAlignVertical: "MIDDLE",
-    fillColor: layout.color, fillOpacity: layout.opacity,
-    strokeColor: "#000000", strokeOpacity: 0.92, strokeWidth: layout.stroke, lineHeight: 1.05
+    fillColor: layout.color, fillOpacity: 1,
+    strokeColor: "#000000", strokeOpacity: 0, strokeWidth: 0, lineHeight: 1.0
   });
-  draft.position = { x: layout.x, y: layout.y };
+  draft.position = { x: layout.textX, y: layout.textY };
   draft.name = "状态：" + label.name;
   draft.layer = "TEXT";
   draft.locked = true;
   draft.disableHit = true;
   draft.visible = true;
-  draft.attachedTo = String(draft.metadata && draft.metadata[KEY_MARK_ITEM] ? draft.metadata[KEY_MARK_ITEM].tokenId : draft.attachedTo || "");
+  draft.attachedTo = String(token.id);
   if (!draft.metadata || typeof draft.metadata !== "object") draft.metadata = {};
-  draft.metadata[KEY_MARK_ITEM] = Object.assign({}, draft.metadata[KEY_MARK_ITEM] || {}, {
-    v: 1, tokenId: draft.attachedTo, labelId: label.id, name: label.name,
-    direction: layout.direction, color: layout.color, size: layout.fontSize,
-    opacity: layout.opacity, stroke: layout.stroke, updatedAt: Date.now()
-  });
+  draft.metadata[KEY_MARK_ITEM] = markMeta(token.id, label, layout, "text", draft.metadata[KEY_MARK_ITEM]);
 }
 
-function markItemsByTokenLabel(items) {
+function patchBox(draft, token, label, layout) {
+  draft.points = roundedRectPoints(layout.width, layout.height, layout.radius, 24);
+  draft.position = { x: layout.x, y: layout.y };
+  draft.style = Object.assign({}, draft.style || {}, {
+    fillColor: layout.color, fillOpacity: layout.boxFillOpacity,
+    strokeColor: layout.color, strokeOpacity: layout.boxStrokeOpacity,
+    strokeWidth: layout.borderWidth, tension: 0, closed: true
+  });
+  draft.name = "状态框：" + label.name;
+  draft.layer = "TEXT";
+  draft.locked = true;
+  draft.disableHit = true;
+  draft.visible = true;
+  draft.attachedTo = String(token.id);
+  if (!draft.metadata || typeof draft.metadata !== "object") draft.metadata = {};
+  draft.metadata[KEY_MARK_ITEM] = markMeta(token.id, label, layout, "box", draft.metadata[KEY_MARK_ITEM]);
+}
+
+function mapMarks(items) {
   const out = {};
-  for (const it of items) {
-    if (!it || it.type !== "TEXT" || !it.metadata) continue;
+  for (const it of Array.isArray(items) ? items : []) {
+    if (!it || (it.type !== "TEXT" && it.type !== "CURVE") || !it.metadata) continue;
     const m = it.metadata[KEY_MARK_ITEM];
     if (!m || typeof m !== "object") continue;
     const tid = String(m.tokenId || it.attachedTo || "");
@@ -170,114 +195,102 @@ function markItemsByTokenLabel(items) {
     if (!tid || !lid) continue;
     if (!out[tid]) out[tid] = {};
     if (!out[tid][lid]) out[tid][lid] = [];
-    out[tid][lid].push(it);
+    const kind = m.kind === "box" || m.kind === "text" ? m.kind : (it.type === "CURVE" ? "box" : "text");
+    out[tid][lid].push({ item: it, kind: kind });
   }
   return out;
 }
 
 async function toggle(labelId) {
   if (busy || !labelId || !tokens.length) return;
-  const label = config.labels.filter(function (l) { return l.id === labelId && l.active; })[0];
+  const label = labelById(labelId);
   if (!label) return;
-  const removeAll = allAttached(labelId);
   busy = true;
   msg("保存中…");
   try {
-    const items = (await OBR.scene.items.getItems()) || [];
-    const byTL = markItemsByTokenLabel(items);
-    const labelOrder = {};
-    config.labels.forEach(function (l, i) { labelOrder[l.id] = i; });
+    const fresh = (await OBR.scene.items.getItems()) || [];
+    const byTL = mapMarks(fresh);
+    const freshAttached = {};
+    for (const token of tokens) freshAttached[String(token.id)] = attachedMarkIds(fresh, String(token.id));
+    let removeAll = true;
+    for (const t of tokens) if (freshAttached[String(t.id)].indexOf(labelId) < 0) removeAll = false;
+
     const removeIds = [];
+    const updates = [];
     const addItems = [];
-    const updates = []; /* {id, token, label, layout, meta} */
     for (const token of tokens) {
       const tid = String(token.id);
-      const current = Object.assign({}, attached[tid] || {});
-      const labelIds = {};
-      for (const t of allItems.concat(items)) {
-        if (!t || t.type !== "TEXT" || !t.metadata) continue;
-        const m = t.metadata[KEY_MARK_ITEM];
-        if (m && String(m.tokenId || t.attachedTo || "") === tid) labelIds[String(m.labelId || "")] = true;
-      }
-      for (const lid of Object.keys(current)) if (current[lid]) labelIds[lid] = true;
-      if (removeAll) delete labelIds[labelId];
-      else labelIds[labelId] = true;
-      const labels = config.labels.filter(function (l) { return l.active && labelIds[l.id]; });
-      const activeIds = {};
-      labels.forEach(function (l) { activeIds[l.id] = true; });
+      const ids = {};
+      for (const lid of freshAttached[tid]) ids[lid] = true;
+      if (removeAll) delete ids[labelId];
+      else ids[labelId] = true;
+      const labels = config.labels.filter(function (l) { return ids[l.id]; });
       const layouts = layoutMarkLabels(token, labels, config);
       const layoutBy = {};
-      labels.forEach(function (l, i) { layoutBy[l.id] = layouts[i]; });
-      const tokenLabelItems = byTL[tid] || {};
-      for (const lid of Object.keys(tokenLabelItems)) {
-        for (const it of tokenLabelItems[lid]) {
-          if (!labelIds[lid] || !activeIds[lid]) {
-            removeIds.push(String(it.id));
-          } else {
-            const up = { id: String(it.id), tokenId: tid, label: config.labels.filter(function (l) { return l.id === lid; })[0], layout: layoutBy[lid] };
-            if (up.label && up.layout) updates.push(up);
-          }
+      for (let i = 0; i < labels.length; i++) layoutBy[labels[i].id] = layouts[i];
+      const existing = byTL[tid] || {};
+      for (const lid of Object.keys(existing)) {
+        const bucket = existing[lid];
+        if (!ids[lid]) {
+          for (const x of bucket) removeIds.push(String(x.item.id));
+          continue;
+        }
+        const seenKind = {};
+        for (const x of bucket) {
+          if (seenKind[x.kind]) { removeIds.push(String(x.item.id)); continue; }
+          seenKind[x.kind] = true;
+          updates.push({ id: String(x.item.id), kind: x.kind, label: labelById(lid), layout: layoutBy[lid], token: token });
         }
       }
-      if (!removeAll && !(current[labelId])) {
-        addItems.push(newMarkItem(token, label, layoutBy[labelId]));
+      for (const l of labels) {
+        const bucket = existing[l.id] || [];
+        let hasText = false, hasBox = false;
+        for (const x of bucket) { if (x.kind === "text") hasText = true; else if (x.kind === "box") hasBox = true; }
+        if (!hasText) addItems.push(buildTextBox(token, l, layoutBy[l.id]));
+        if (!hasBox) addItems.push(buildBox(token, l, layoutBy[l.id]));
       }
     }
     if (removeIds.length) await OBR.scene.items.deleteItems(removeIds);
-    if (addItems.length) await OBR.scene.items.addItems(addItems);
     if (updates.length) {
       const byId = {};
       for (const u of updates) byId[u.id] = u;
       await OBR.scene.items.updateItems(Object.keys(byId), function (drafts) {
         for (const d of drafts) {
           const u = d && byId[String(d.id)];
-          if (!u) continue;
-          patchExisting(d, u.label, u.layout);
+          if (!u || !u.label || !u.layout) continue;
+          if (u.kind === "box") patchBox(d, u.token, u.label, u.layout);
+          else patchTextBox(d, u.token, u.label, u.layout);
         }
       });
     }
+    if (addItems.length) await OBR.scene.items.addItems(addItems);
     await loadAll();
-    renderGroups();
+    busy = false;
+    renderAll();
     msg(removeAll ? ("已摘掉「" + label.name + "」") : ("已挂上「" + label.name + "」"));
-    try {
-      await OBR.broadcast.sendMessage(CH_MARKS_CHANGED, { at: Date.now() }, { destination: "LOCAL" });
-    } catch (eBc) { /* 忽略 */ }
+    setTimeout(function () { if (!busy && msgEl && msgEl.textContent.indexOf("已") === 0) msg(""); }, 1400);
   } catch (e) {
     console.error("[4enext] 切换状态失败", e);
+    busy = false;
     msg("操作失败：" + (e && e.message ? e.message : e));
     try { notify("切换状态失败：可能没有这枚 token 的修改权限", "ERROR"); } catch (eN) { /* 忽略 */ }
   } finally {
-    busy = false;
-    renderGroups();
+    if (busy) busy = false;
+    renderAll();
   }
 }
 
-function closeSelf() {
-  try { OBR.popover.close(ID_MARKS_PICKER).catch(function () {}); } catch (e) { /* 忽略 */ }
-}
-
-if (closeBtn) closeBtn.addEventListener("click", closeSelf);
-if (editBtn) editBtn.addEventListener("click", async function () {
-  try { await OBR.broadcast.sendMessage(CH_OPEN_MARKS, { at: Date.now() }, { destination: "LOCAL" }); } catch (e) { /* 忽略 */ }
-});
+if (searchEl) searchEl.addEventListener("input", function () { filterText = String(searchEl.value || ""); renderAll(); });
 
 onReady(async function () {
   try {
     await loadAll();
-    renderGroups();
-    if (footEl) footEl.textContent = "v" + PLUGIN_VERSION + " · 点一下挂上，再点摘掉";
+    renderAll();
     try {
-      OBR.room.onMetadataChange(function () { void loadAll().then(renderGroups); });
-      OBR.scene.items.onChange(function () {
-        if (busy) return;
-        const seq = ++renderSeq;
-        setTimeout(function () {
-          if (seq !== renderSeq || busy) return;
-          void loadAll().then(function () { if (seq === renderSeq) renderGroups(); });
-        }, 80);
-      });
+      if (OBR.player && typeof OBR.player.onChange === "function") OBR.player.onChange(function () { scheduleReload(); });
+      if (OBR.scene.items && typeof OBR.scene.items.onChange === "function") OBR.scene.items.onChange(function () { scheduleReload(); });
     } catch (eSub) { /* 忽略 */ }
   } catch (e) {
-    msg("读取状态配置失败：" + (e && e.message ? e.message : e));
+    msg("读取状态失败：" + (e && e.message ? e.message : e));
   }
 });

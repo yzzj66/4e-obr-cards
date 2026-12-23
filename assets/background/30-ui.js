@@ -748,34 +748,8 @@ async function registerContextMenu() {
     onClick: async function (context) { return openBindMenu(context, ""); }
   });
 
-  /* v3.0（C12）：绑定并加入先攻 / 修复失效绑定 / 解除绑定。 */
-  await createContextMenu({
-    id: NS + "/bind-join-menu",
-    icons: [{
-      icon: ICON_URL,
-      label: "绑定并加入先攻",
-      filter: { every: [{ key: "type", value: "IMAGE" }], max: 1 }
-    }],
-    onClick: async function (context) { return openBindMenu(context, "join"); }
-  });
-  await createContextMenu({
-    id: NS + "/bind-heal-menu",
-    icons: [{
-      icon: ICON_URL,
-      label: "修复卡片绑定",
-      filter: { every: [{ key: "type", value: "IMAGE" }], max: 1 }
-    }],
-    onClick: async function (context) { return onBindHealMenu(context); }
-  });
-  await createContextMenu({
-    id: NS + "/bind-unbind-menu",
-    icons: [{
-      icon: ICON_URL,
-      label: "解除卡片绑定",
-      filter: { every: [{ key: "type", value: "IMAGE" }], max: 1 }
-    }],
-    onClick: async function (context) { return openBindMenu(context, "unbind"); }
-  });
+  /* v3.1：右键菜单精简 —— 绑定并加入先攻 / 修复绑定 / 解除绑定都收进绑定弹窗（选中 token 改血条走自动弹窗），
+   * 不再占用右键菜单。绑定弹窗本身仍提供解除绑定与二次确认；按名字修复仍由速览 / 绑定解析自动完成。 */
 
   await registerInitMenus();
 
@@ -809,20 +783,7 @@ async function registerContextMenu() {
     onClick: function (context) { return writeHpBarFlag(context, false); }
   });
 
-  await createContextMenu({
-    id: NS + "/hpbar-edit",
-    icons: [{
-      icon: ICON_URL,
-      label: "编辑血条",
-      filter: {
-        roles: ["GM"],
-        max: 1,
-        every: [{ key: "type", value: "IMAGE" }],
-        some: [{ key: ["metadata", KEY_HPBAR], value: true }]
-      }
-    }],
-    onClick: function (context) { return onHpBarEdit(context); }
-  });
+  /* v3.1：去掉右键「编辑血条」——选中带血条的 token 会自动弹编辑窗，右键菜单不再重复。 */
 
   /* v2.5.8：速览右键入口（GM / 玩家都可；单枚 IMAGE）。 */
   await createContextMenu({
@@ -835,7 +796,9 @@ async function registerContextMenu() {
     onClick: function () { void openGlance("右键「速览」"); }
   });
 
-  /* v3.0：状态挂载入口。filter 只看 type（不按 metadata 过滤，玩家端也能稳定看到）；权限在 onClick 判。 */
+  /* v3.1：状态挂载入口 —— 对齐 Marked!「Mark It」的嵌入式子菜单：OBR 的 contextMenu.embed
+   * 直接把 marks-picker 渲染在右键菜单里（搜索 + 12 个状态 2 列按钮），不用再点开独立窗口。
+   * onClick(anchorElementId) 仅作没有 embed 的环境的兜底。 */
   await createContextMenu({
     id: NS + "/marks-menu",
     icons: [{
@@ -843,7 +806,8 @@ async function registerContextMenu() {
       label: "状态",
       filter: { every: [{ key: "type", value: "IMAGE" }] }
     }],
-    onClick: function (context) { return onMarksMenuClick(context); }
+    onClick: function (context, anchorElementId) { return onMarksMenuClick(context, anchorElementId); },
+    embed: { url: URL_MARKS_PICKER + "?contextmenu=true&v=" + encodeURIComponent(PLUGIN_VERSION), height: 250 }
   });
 
   /* v2.5.8：GM 右键 → 编辑传送门。filter 不能按 metadata 值相等（值对象，永远不匹配），

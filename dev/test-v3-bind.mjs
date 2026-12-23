@@ -240,8 +240,8 @@ console.log("\n== D) bind.js 静态接线（join / unbind / 二次确认 / 权�
     bindJs.indexOf("renderList();") >= 0)
     ok("绑定后重画列表（当前绑定高亮会立刻更新）");
   else bad("绑定后没有重画高亮");
-  if (bindHtml.indexOf("assets/bind.js?v=" + VER) >= 0 && bindHtml.indexOf("assets/ui.css?v=" + VER) >= 0)
-    ok("bind.html 引用 ?v=" + VER + " 的绑定脚本 / 样式");
+  if (bindHtml.indexOf("assets/bundles/bind.js?v=" + VER) >= 0 && bindHtml.indexOf("assets/ui.css?v=" + VER) >= 0)
+    ok("bind.html 引用 ?v=" + VER + " 的绑定 bundle / 样式");
   else bad("bind.html 版本引用被改");
 }
 

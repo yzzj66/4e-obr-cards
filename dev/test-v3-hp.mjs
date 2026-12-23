@@ -202,7 +202,7 @@ console.log("\n== C) C11 页面守卫：非 GM 只在 hide=true 时自动关闭�
   else bad("info.js 的 locked owner 例外 / hide 掩码被改了");
 }
 
-console.log("\n== D) B5 页面：modulepreload / 加载失败重试 / 8 秒兜底");
+console.log("\n== D) B5 页面：单文件 bundle / 加载失败重试 / 8 秒兜底");
 {
   const linkRe = /<link\b[^>]*>/g;
   const preloadsOf = (html) => {
@@ -217,24 +217,28 @@ console.log("\n== D) B5 页面：modulepreload / 加载失败重试 / 8 秒兜�
   const infoP = preloadsOf(infoHtml);
   const hpP = preloadsOf(hpHtml);
   const need = (arr, x) => arr.indexOf(x) >= 0;
-  if (need(infoP, "assets/common.js") && need(infoP, "assets/glance.js?v=" + VER) &&
-    need(infoP, "assets/track.js?v=" + VER) && need(infoP, "data/rules.js") && need(infoP, "assets/window.js"))
-    ok("info.html：common / glance?v=" + VER + " / track?v=" + VER + " / data/rules / window 全部 modulepreload");
-  else bad("info.html modulepreload 缺项：" + JSON.stringify(infoP));
-  if (need(hpP, "assets/common.js") && need(hpP, "assets/glance.js") &&
-    need(hpP, "assets/track.js?v=" + VER) && need(hpP, "data/rules.js") && need(hpP, "assets/window.js") &&
-    need(hpP, "assets/initiative.js?v=" + VER) && need(hpP, "assets/hp-edit-core.js"))
-    ok("hp-edit.html：common / glance（无版本，匹配 initiative+动态 import）/ track?v=" + VER + " / rules / window / initiative / hp-edit-core 预加载");
-  else bad("hp-edit.html modulepreload 缺项：" + JSON.stringify(hpP));
+  if (infoP.length === 1 && infoP[0] === "assets/bundles/info.js?v=" + VER &&
+    infoHtml.includes('src="assets/bundles/info.js?v=' + VER + '"'))
+    ok("info.html：只预加载并加载一个 bundle（assets/bundles/info.js?v=" + VER + "）");
+  else bad("info.html bundle 入口/预加载不对：" + JSON.stringify(infoP));
+  if (hpP.length === 1 && hpP[0] === "assets/bundles/hp-edit-page.js?v=" + VER &&
+    hpHtml.includes('src="assets/bundles/hp-edit-page.js?v=' + VER + '"'))
+    ok("hp-edit.html：只预加载并加载一个 bundle（assets/bundles/hp-edit-page.js?v=" + VER + "）");
+  else bad("hp-edit.html bundle 入口/预加载不对：" + JSON.stringify(hpP));
   const allPre = infoP.concat(hpP);
   const vers = allPre.map((u) => /[?&]v=([^&]+)/.exec(u)).filter(Boolean).map((m) => m[1]);
   if (vers.length > 0 && vers.every((v) => v === VER)) ok("modulepreload 的 ?v= 全部是 " + VER);
   else bad("modulepreload 的 ?v= 与版本不一致：" + JSON.stringify(vers));
-  if (infoJs.indexOf('from "./glance.js?v=' + VER + '"') >= 0 && infoJs.indexOf('from "./track.js?v=' + VER + '"') >= 0 &&
-    infoJs.indexOf('from "./common.js"') >= 0 && hpPage.indexOf('from "./initiative.js?v=' + VER + '"') >= 0 &&
-    hpPage.indexOf('import("./glance.js")') >= 0)
-    ok("modulepreload 的 URL 与 JS import 的实际地址一致（带版本 / 不带版本分别匹配）");
-  else bad("modulepreload 与 JS import 的 URL 不一致");
+  const infoBundle = read("assets/bundles/info.js"), hpBundle = read("assets/bundles/hp-edit-page.js");
+  if (infoBundle.length > 200000 && hpBundle.length > 200000 &&
+    infoJs.indexOf('from "./glance.js?v=' + VER + '"') >= 0 && hpPage.indexOf('from "./initiative.js?v=' + VER + '"') >= 0)
+    ok("源码 import 仍供 Node 自测；打包产物 info = " + Math.round(infoBundle.length / 1024) + "KB / hp-edit = " +
+      Math.round(hpBundle.length / 1024) + "KB（单文件，非空）");
+  else bad("单文件 bundle 产物缺失或过小");
+  if (infoBundle.indexOf("modulepreload") < 0 && hpBundle.indexOf("from \"./common.js\"") < 0 &&
+    hpBundle.indexOf("import(\"./glance.js\")") < 0 && hpBundle.indexOf("static import") < 0)
+    ok("bundle 内不再残留未解析的相对 import（所有静态依赖已内联）");
+  else bad("bundle 里仍残留未打包的相对 import 语句");
   if (infoJs.indexOf("info-load-retry") >= 0 && infoJs.indexOf("location.reload()") >= 0 &&
     infoJs.indexOf("加载较慢（网络问题）") >= 0)
     ok("info.js loadingFail：可读失败提示 + 「重试」按钮（location.reload）");
@@ -253,5 +257,56 @@ console.log("\n== D) B5 页面：modulepreload / 加载失败重试 / 8 秒兜�
   else bad("hp-edit.html 仍以「未命名」作为长期首屏默认");
 }
 
-console.log(fail ? "\n" + fail + " 个问题" : "\n全部通过（v3.0 HP / 首屏 / 预加载）");
+console.log("\n== E) v3.1 当前生命框直接输 -36 / +36：按当前血量扣血 / 回血");
+{
+  const hurt = H.parseCurInput("-36", { cur: 99, max: 120 });
+  const heal = H.parseCurInput("+36", { cur: 63, max: 120 });
+  const capped = H.parseCurInput("+36", { cur: 99, max: 120 });
+  const floored = H.parseCurInput("-200", { cur: 10, max: 120 });
+  const plus = H.parseCurInput("＋12", { cur: 3, max: 20 });
+  const shorthand = H.buildHpEditPatch(
+    { cur: "-36", max: "120", temp: "0", defs: {} },
+    { cur: 99, max: 120, temp: 0 });
+  const oldNoCur = H.parseCurInput("-3", { max: 20 });
+  if (hurt.ok && hurt.value === 63 && heal.ok && heal.value === 99 &&
+    capped.ok && capped.value === 120 && floored.ok && floored.value === 0 && plus.ok && plus.value === 15)
+    ok("-36 从 99 扣到 63；+36 从 63 回到 99；不超高 / 不低 0；全角 ＋ 也能用");
+  else bad("+/- 当前生命解析不对：" + JSON.stringify({ hurt, heal, capped, floored, plus }));
+  if (shorthand.ok && shorthand.patch.cur === 63 && shorthand.patch.max === 120)
+    ok("buildHpEditPatch 把 -36 当 delta（不是设为 36，也不是把 -36 夹成 0），同次 max 120 仍保留");
+  else bad("buildHpEditPatch delta 没接上：" + JSON.stringify(shorthand));
+  if (oldNoCur.ok && oldNoCur.value === 0)
+    ok("没有 base.cur 时 -3 仍按旧规则夹到 0（不破坏旧调用/旧自测）");
+  else bad("旧 parseCurInput('-3') 兼容被破坏：" + JSON.stringify(oldNoCur));
+  if (hpPage.includes('parseCurInput(f.cur, { max: patch.max, cur: b.cur })') || hpCore.includes("cur: b.cur"))
+    ok("页面 commit 把编辑前 cur 传给 parseCurInput（delta 才能按当前值算）");
+  else bad("buildHpEditPatch 没把 base.cur 传给 parseCurInput");
+  if (hpPage.includes("fillOne(sourceEl, state.view)") && hpCore.includes("+36 / -36"))
+    ok("保存成功后 fillOne 把输入框回填成计算后的数值（不会一直显示 +36 / -36）");
+  else bad("delta 保存后的回填接线缺失");
+  const infoTip = hpHtml.includes("+36") && hpHtml.includes("-36");
+  if (infoTip) ok("hp-edit.html 的生命药丸 tooltip 提示可填 +36 / -36");
+  else bad("hp-edit.html 没说明 delta 用法");
+}
+
+console.log("\n== F) v3.1 先攻输入框 = 卡片左上角的『先攻加值（预设）』，不是底部合计");
+{
+  if (hpPage.includes("els.init.value = entry && isFinite(Number(entry.bonus))") &&
+    !hpPage.includes('els.init.value = entry && isFinite(Number(entry.init))'))
+    ok("loadInitValue 没预设时读 entry.bonus（左上角），不再读 entry.init（底部合计）");
+  else bad("loadInitValue 仍在显示底部合计 init");
+  if (hpPage.includes("Number(entry.bonus) !== preset") && hpPage.includes("writeInitiative(setEntryBonus(st, itemId, preset))"))
+    ok("打开编辑窗发现预设 ≠ 卡片左上角加值时，自动把它修回左上角（旧版留下的错位）");
+  else bad("没有自动修复“已有预设但 left-top 加值未同步”");
+  if (hpPage.includes("先攻加值预设") && hpHtml.includes("先攻加值（预设）") &&
+    hpHtml.includes("对应卡片左上角") && !hpHtml.includes("先攻：填一个数字（合计）"))
+    ok("先攻输入框的文案/提示明确是「先攻加值（预设）→ 卡片左上角」");
+  else bad("先攻输入框文案仍让人误解为合计");
+  if (hpPage.includes("setEntryBonus(st, itemId, val)") &&
+    hpPage.includes("writeInitiative(setEntryBonus(st, itemId, val))"))
+    ok("已加入先攻时改预设 → setEntryBonus 直接同步 entry.bonus（左上角），d20 合计自动重算");
+  else bad("改预设没有同步现有先攻条的 bonus");
+}
+
+console.log(fail ? "\n" + fail + " 个问题" : "\n全部通过（v3.0 HP / 首屏 / bundle / v3.1 delta + 先攻加值）");
 process.exit(fail ? 1 : 0);

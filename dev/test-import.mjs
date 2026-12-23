@@ -333,7 +333,7 @@ else bad("非法输入用例通过 " + badInputPass + "/" + BAD_INPUTS.length);
   const panelSrc = fs.readFileSync(path.join(ROOT, "assets", "panel.js"), "utf8");
   const panelHtml = fs.readFileSync(path.join(ROOT, "panel.html"), "utf8");
   const setSrc = fs.readFileSync(path.join(ROOT, "assets", "settings-page.js"), "utf8");
-  if (/import\("\.\/import4e\.js\?v=" \+ encodeURIComponent\(PLUGIN_VERSION\)\)/.test(commonSrc)) ok("common.js 的 parseExport 走 import4e.js（动态 import + ?v= 缓存破坏）");
+  if (/import\("\.\/import4e\.js"\)/.test(commonSrc)) ok("common.js 的 parseExport 走 import4e.js（动态 import，由页面 bundle 的 ?v= 统一缓存破坏）");
   else bad("common.js 没有接上 import4e.js");
   if (/export async function parseExportFile\(text\)/.test(commonSrc)) ok("common.js 透出 parseExportFile（format / homebrew 给 UI 用）");
   else bad("common.js 缺少 parseExportFile");

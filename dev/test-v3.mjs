@@ -1,4 +1,4 @@
-// 3.0 新功能纯逻辑自测：状态挂载配置 / 布局 + 接线静态检查。
+// 3.1 状态挂载纯逻辑自测：固定 12 状态 / 右上角三列排版 / 圆角框 / 嵌入菜单静态接线。
 // 不启动浏览器、不依赖 OBR；node dev/test-v3.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -10,147 +10,158 @@ let fail = 0;
 const ok = (s) => console.log("  ok   " + s);
 const bad = (s) => { fail++; console.log("  FAIL " + s); };
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
 
-console.log("== 3.0 状态挂载：默认配置");
+console.log("== 3.1 状态固定表：12 个 4E 状态（不再可配置）");
 {
+  const names = M.FIXED_STATUS_LABELS.map((l) => l.name);
+  const want = ["目盲", "晕眩", "耳聋", "被支配", "濒死", "被擒拿", "无助", "定身", "被标记", "石化", "倒地", "移除游戏"];
+  if (M.FIXED_STATUS_LABELS.length === 12 && want.every((n, i) => names[i] === n))
+    ok("固定 12 状态顺序：目盲 / 晕眩 / … / 移除游戏");
+  else bad("固定状态表不对：" + names.join("、"));
+  if (new Set(M.FIXED_STATUS_LABELS.map((l) => l.id)).size === 12 &&
+    M.FIXED_STATUS_LABELS.every((l) => /^#[0-9a-f]{6}$/i.test(l.color)))
+    ok("12 个状态 id 唯一、颜色合法（同色圆角框用）");
+  else bad("状态 id / 颜色异常");
   const d = M.defaultMarksConfig();
-  if (d.labels.length === 12 && d.groups.length === 3 && d.groups.map((g) => g.name).join("/") === "状态/增益/减益")
-    ok("默认 12 个中文 4E 状态 + 3 个分组（状态 / 增益 / 减益）");
-  else bad("默认状态配置不对：" + JSON.stringify({ n: d.labels.length, groups: d.groups }));
-  const names = d.labels.map((l) => l.name);
-  if (["目盲", "晕眩", "耳聋", "被支配", "濒死", "被擒拿", "无助", "定身", "被标记", "石化", "倒地", "移除游戏"].every((n) => names.includes(n)))
-    ok("默认 12 状态名称齐全");
-  else bad("默认状态名称缺项：" + names.join("、"));
-  d.labels[0].name = "改过了";
-  if (M.defaultMarksConfig().labels[0].name !== "改过了") ok("defaultMarksConfig 每次返回新副本（不会污染默认）");
+  if (d.labels.length === 12 && d.textSize === M.MARK_LAYOUT.fontSize && d.labels[0].name === "目盲")
+    ok("defaultMarksConfig 返回固定 12 状态（新排版字号 " + M.MARK_LAYOUT.fontSize + "）");
+  else bad("默认配置不对：" + JSON.stringify({ n: d.labels.length, ts: d.textSize }));
+  d.labels[0].name = "改过";
+  if (M.defaultMarksConfig().labels[0].name === "目盲") ok("defaultMarksConfig 每次返回新对象");
   else bad("defaultMarksConfig 返回共享对象");
+  const c = M.normalizeMarksConfig({ textSize: 999, opacity: -1, stroke: 100, labels: [{ id: "x", name: " ", active: false }] });
+  if (c.textSize === 64 && c.opacity === 0 && c.stroke === 16 && c.labels.length === 0)
+    ok("旧配置 normalize 仍夹紧数值并丢弃空名（兼容但不会被读取）");
+  else bad("normalize 对旧输入未夹紧/丢空名：" + JSON.stringify(c));
+  if (M.activeMarkLabels({ labels: [] }).length === 12)
+    ok("activeMarkLabels 永远返回固定 12 状态（忽略旧自定义/停用配置）");
+  else bad("activeMarkLabels 仍受旧配置影响");
 }
 
-console.log("== 3.0 状态挂载：配置归一化 / 体积");
+console.log("== 3.1 右上角三列：顶边对齐 / 列中轴对称 / 文字坐标取左上角");
 {
-  const raw = {
-    textSize: 999, opacity: -1, stroke: 100,
-    groups: [{ id: "g1", name: " 组一 " }, { id: "bad id", name: "" }, null, { id: "g1", name: "重复" }],
-    labels: [
-      { id: "a", name: " 目盲 ", dir: "weird", color: "red", active: true, group: "nope" },
-      { id: "a", name: "重复", dir: "left", color: "#AABBCC", active: false, group: "g1" },
-      { id: "", name: "", dir: "top" },
-      null, { name: "  " }
-    ]
-  };
-  const c = M.normalizeMarksConfig(raw);
-  if (c.textSize === 64 && c.opacity === 0 && c.stroke === 16) ok("数值夹紧：font 10–64 / opacity 0–1 / stroke 0–16");
-  else bad("配置数值没有夹紧：" + JSON.stringify([c.textSize, c.opacity, c.stroke]));
-  if (c.groups.length === 3 && c.groups[0].name === "组一" && c.groups.every((g) => g.id))
-    ok("分组去空 / 补默认名 / 去重 id");
-  else bad("分组归一化不对：" + JSON.stringify(c.groups));
-  if (c.labels.length === 2 && c.labels[0].name === "目盲" && c.labels[0].dir === "top" &&
-    c.labels[0].color === "#ffd166" && c.labels[0].group === c.groups[0].id &&
-    c.labels[1].id !== "a" && c.labels[1].color === "#aabbcc" && c.labels[1].active === false)
-    ok("标签：trim / 默认方向 / 默认色 / 无效组回落第一组 / 重复 id 改名 / active=false 保留");
-  else bad("标签归一化不对：" + JSON.stringify(c.labels));
-  const c2 = M.normalizeMarksConfig({ groups: [], labels: [] });
-  if (c2.groups.length === 3 && c2.labels.length === 0) ok("空数组按原样（没标签就是没标签；组为空补默认组）");
-  else bad("空配置归一化不对：" + JSON.stringify(c2));
-  const d = M.normalizeMarksConfig(null);
-  if (d.labels.length === 12) ok("null 配置回退默认值");
-  else bad("null 配置没有回退默认值");
-  if (M.marksConfigBytes(d) > 0 && M.marksConfigBytes(d) < 4096) ok("默认配置体积 " + M.marksConfigBytes(d) + " B（< 4 KB，适合 room metadata）");
-  else bad("默认配置体积异常：" + M.marksConfigBytes(d));
-  if (M.activeMarkLabels({ ...d, labels: d.labels.map((l, i) => i === 0 ? { ...l, active: false } : l) }).length === 11)
-    ok("activeMarkLabels 只返回启用标签");
-  else bad("activeMarkLabels 没过滤停用标签");
+  const cfg = M.defaultMarksConfig();
+  const token = { id: "tok", type: "IMAGE", position: { x: 400, y: 300 }, width: 200, height: 200, scale: { x: 1, y: 1 } };
+  const names = M.FIXED_STATUS_LABELS.map((l) => l.name);
+  const four = cfg.labels.slice(0, 4);
+  const L = M.layoutMarkLabels(token, four, cfg);
+  const by = Object.fromEntries(L.map((x) => [x.name, x]));
+  if (L.length === 4 && near(by["目盲"].y, by["晕眩"].y) && near(by["目盲"].y, by["耳聋"].y) &&
+    by["被支配"].y > by["目盲"].y && near(by["目盲"].x, by["被支配"].x))
+    ok("4 个状态：第一行 3 列顶边对齐；第 4 个换到下一行第 1 列并沿用列中心");
+  else bad("多行/列布局不对：" + JSON.stringify(L.map((x) => [x.name, x.x, x.y])));
+  if (by["目盲"].x < by["晕眩"].x && by["晕眩"].x < by["耳聋"].x)
+    ok("同行从左到右按固定状态顺序排 3 列");
+  else bad("列顺序不对：" + JSON.stringify(L.map((x) => x.x)));
+  if (L.every((x) => near(x.textX, x.x - x.width / 2) && near(x.textY, x.y - x.height / 2)))
+    ok("TEXT 坐标 = 框中心向左上偏移半个框（中轴线居中、不再偏半格）");
+  else bad("文字左上角坐标算错：" + JSON.stringify(L[0]));
+  const maxRight = Math.max(...L.map((x) => x.x + x.width / 2));
+  const top = Math.min(...L.map((x) => x.y - x.height / 2));
+  if (near(maxRight, 400 + 100 - M.MARK_LAYOUT.margin) && near(top, 300 - 100 + M.MARK_LAYOUT.margin))
+    ok("整块锚在 token 右上角（右缘 / 上缘仅留 " + M.MARK_LAYOUT.margin + "px 内边距）");
+  else bad("未锚在右上角：" + JSON.stringify({ maxRight, top }));
+  if (L.every((x) => x.x + x.width / 2 <= 400 + 100 - M.MARK_LAYOUT.margin + 0.01 && x.y - x.height / 2 >= 200 + M.MARK_LAYOUT.margin - 0.01))
+    ok("所有框都在 token 右上角内部（不越回左侧/上方方向标签）");
+  else bad("有框仍在别的方向");
+  const twelve = M.layoutMarkLabels(token, cfg.labels, cfg);
+  const cols = [0, 1, 2].map((c) => twelve.filter((x) => x.columnIndex === c));
+  if (twelve.length === 12 && cols.every((a) => a.length === 4) &&
+    cols.every((a) => a.every((x) => near(x.x, a[0].x) && near(x.width, a[0].width))) &&
+    [0, 1, 2].every((r) => near(twelve[r].y, twelve[0].y)))
+    ok("12 个状态：3 列 × 4 行；每列所有框同宽、同一条中轴线；每行顶部对齐");
+  else bad("12 状态三列布局不整齐：" + JSON.stringify(twelve.map((x) => [x.columnIndex, x.rowIndex, x.x, x.y])));
+  if (twelve.every((x) => x.columns === 3) && twelve.every((x) => x.radius > 0 && x.width > x.fontSize * 2))
+    ok("每个状态带固定圆角半径 / 同宽框（COL " + M.markColumnWidth() + "px）");
+  else bad("圆角框参数缺失");
+  const one = M.layoutMarkLabels(token, [cfg.labels[0]], cfg);
+  if (one.length === 1 && near(one[0].x + one[0].width / 2, 400 + 100 - M.MARK_LAYOUT.margin))
+    ok("只有 1 个状态时仍贴右上角（只占 1 列，不悬在左侧）");
+  else bad("单个状态没有贴右上角：" + JSON.stringify(one));
+  const pts = M.roundedRectPoints(70, 22, 7, 24);
+  if (pts.length >= 20 && pts.every((p) => p.x >= -35 - 0.01 && p.x <= 35 + 0.01 && p.y >= -11 - 0.01 && p.y <= 11 + 0.01) &&
+    Math.min(...pts.map((p) => p.y)) < 0)
+    ok("圆角矩形点集在 (width,height) 内闭合（CURVE 圆角框用）");
+  else bad("圆角矩形点集不对：" + pts.length);
+  const noDir = M.layoutMarkLabels(token, cfg.labels.map((l) => ({ ...l, dir: "left" })), cfg);
+  if (noDir.every((x, i) => near(x.x, twelve[i].x) && near(x.y, twelve[i].y)))
+    ok("旧 dir 字段不再影响排版（所有状态统一右上角）");
+  else bad("旧方向仍在影响布局");
 }
 
-console.log("== 3.0 状态挂载：方向布局 / 堆叠");
+console.log("== 3.1 已挂集合：同时识别 3.0 旧 TEXT 和 3.1 的框 + 文字");
 {
-  const cfg = M.normalizeMarksConfig({
-    textSize: 20, opacity: 0.9, stroke: 3,
-    groups: [{ id: "g", name: "状态" }],
-    labels: [
-      { id: "t1", name: "上层", dir: "top", color: "#ffffff", active: true, group: "g" },
-      { id: "t2", name: "下层", dir: "top", color: "#ffffff", active: true, group: "g" },
-      { id: "b1", name: "下", dir: "bottom", color: "#ffffff", active: true, group: "g" },
-      { id: "l1", name: "左", dir: "left", color: "#ffffff", active: true, group: "g" },
-      { id: "r1", name: "右", dir: "right", color: "#ffffff", active: true, group: "g" }
-    ]
+  const cfg = M.defaultMarksConfig();
+  const mk = (id, labelId, tokenId, kind, type) => ({
+    id, type: type || (kind === "box" ? "CURVE" : "TEXT"), attachedTo: tokenId,
+    metadata: { [M.KEY_MARK_ITEM]: { v: kind ? 2 : 1, kind, tokenId, labelId } }
   });
-  const token = { id: "tok", type: "IMAGE", position: { x: 300, y: 200 }, width: 100, height: 80, scale: { x: 2, y: 2 } };
-  const L = M.layoutMarkLabels(token, cfg.labels, cfg);
-  const by = Object.fromEntries(L.map((x) => [x.id, x]));
-  if (by.t1.y < 200 && by.t2.y < by.t1.y && by.t1.x === 300 && by.b1.y > 200 && by.l1.x < 300 && by.r1.x > 300)
-    ok("四侧位置正确：top 在 token 上方向上堆叠 / bottom 向下 / left / right 在左右外侧");
-  else bad("布局方向不对：" + JSON.stringify(by));
-  if (by.t1.width >= 32 && by.t1.height >= 20 && by.t1.fontSize === 20 && by.t1.stroke === 3 && by.t1.opacity === 0.9)
-    ok("字号 / 描边 / 透明度 / 宽度进入布局结果");
-  else bad("布局样式字段缺失：" + JSON.stringify(by.t1));
-  const L2 = M.layoutMarkLabels({ ...token, scale: { x: 1, y: 1 } }, [cfg.labels[0]], cfg);
-  if (L2[0].y > by.t1.y) ok("token 缩放（scale）参与边缘距离计算");
-  else bad("token scale 未参与布局");
-  const withInactive = M.layoutMarkLabels(token, cfg.labels, cfg);
-  if (withInactive.length === 5) ok("layoutMarkLabels 按传入标签逐一生成位置");
-  else bad("布局条数不对：" + withInactive.length);
-}
-
-console.log("== 3.0 状态挂载：已挂集合");
-{
-  const cfg = M.normalizeMarksConfig({
-    groups: [{ id: "g", name: "状态" }],
-    labels: [
-      { id: "a", name: "甲", dir: "top", active: true, group: "g" },
-      { id: "b", name: "乙", dir: "top", active: false, group: "g" },
-      { id: "c", name: "丙", dir: "bottom", active: true, group: "g" }
-    ]
-  });
-  const mk = (id, labelId, tokenId) => ({
-    id, type: "TEXT", attachedTo: tokenId,
-    metadata: { [M.KEY_MARK_ITEM]: { v: 1, tokenId, labelId } }
-  });
-  const items = [mk("1", "c", "tok"), mk("2", "a", "tok"), mk("3", "c", "tok"), mk("4", "a", "other"),
-    { id: "5", type: "TEXT", attachedTo: "tok", metadata: {} }, null];
+  const items = [
+    mk("1", "stun", "tok", "box"), mk("2", "stun", "tok", "text"),
+    mk("3", "blind", "tok", "text"), mk("4", "blind", "tok", "box"),
+    mk("5", "blind", "tok", "text"), // 重复文字
+    mk("6", "stun", "other", "text"), { id: "7", type: "TEXT", attachedTo: "tok", metadata: {} }, null
+  ];
   const ids = M.attachedMarkIds(items, "tok");
-  if (ids.join(",") === "c,a") ok("attachedMarkIds 只认该 token 的 MARK_TEXT，按出现顺序去重");
+  if (ids.join(",") === "blind,stun") ok("attachedMarkIds 同时认 CURVE 框 + TEXT，去重后按固定顺序返回（blind,stun）");
   else bad("attachedMarkIds 不对：" + JSON.stringify(ids));
-  const show = M.labelsForAttached(cfg, ["b", "c", "a"]);
-  if (show.map((l) => l.id).join(",") === "a,c") ok("labelsForAttached 按配置顺序排列，并过滤停用标签");
-  else bad("labelsForAttached 不对：" + JSON.stringify(show.map((l) => l.id)));
+  const oldOnly = [mk("8", "deaf", "tok", undefined, "TEXT")];
+  if (M.attachedMarkIds(oldOnly, "tok").join(",") === "deaf") ok("3.0 的旧 v1 纯 TEXT 仍被识别（升级不丢状态）");
+  else bad("旧 v1 状态丢失");
+  const show = M.labelsForAttached(cfg, ["stun", "nope", "blind"]);
+  if (show.map((l) => l.id).join(",") === "blind,stun") ok("labelsForAttached 固定顺序并过滤不存在项");
+  else bad("labelsForAttached 不对：" + JSON.stringify(show));
   const st = M.markStateByToken(items, "tok");
-  if (st.c === true && st.a === true && Object.keys(st).length === 2) ok("markStateByToken 生成已挂查找表");
+  if (st.blind && st.stun && Object.keys(st).length === 2) ok("markStateByToken 生成已挂查找表");
   else bad("markStateByToken 不对：" + JSON.stringify(st));
 }
 
-console.log("== 3.0 接线：文件 / 菜单 / 频道 / 配置");
+console.log("== 3.1 接线：嵌入右键菜单 / 无配置页 / 固定状态选择器");
 {
-  const files = ["marks.html", "marks-picker.html", "assets/marks-page.js", "assets/marks-picker-page.js",
-    "assets/marks-core.js", "assets/marks.css"];
-  const missing = files.filter((f) => { try { return !fs.statSync(path.join(ROOT, f)).isFile(); } catch (e) { return true; } });
-  if (!missing.length) ok("状态挂载页面和资源齐全");
+  const needFiles = ["marks-picker.html", "assets/marks-picker-page.js", "assets/marks-core.js", "assets/marks.css"];
+  const missing = needFiles.filter((f) => { try { return !fs.statSync(path.join(ROOT, f)).isFile(); } catch (e) { return true; } });
+  if (!missing.length) ok("状态选择器 / 核心 / 样式齐全");
   else bad("缺文件：" + missing.join("、"));
-  const bg = read("assets/background.core.js"), common = read("assets/common.js");
-  for (const [name, s] of [["background", bg], ["common", common]]) {
-    if (s.includes('"/marks"') || s.includes('"/marks-window"') || s.includes("KEY_MARKS = NS")) ok(name + " 有状态挂载常量");
-    else bad(name + " 缺状态挂载常量");
-  }
-  if (bg.includes('label: "状态"') && bg.includes('every: [{ key: "type", value: "IMAGE" }]') && bg.includes("onMarksMenuClick"))
-    ok("右键菜单「状态」只按 type=IMAGE 过滤，权限在 onClick 里判断");
-  else bad("右键菜单「状态」接线缺失或用了 metadata filter");
-  if (bg.includes("attachedTo") && bg.includes('layer = "TEXT"') && bg.includes("KEY_MARK_ITEM") && bg.includes("scheduleMarksSync"))
-    ok("TEXT item 挂载 + 配置变化重排接线齐全");
-  else bad("TEXT item 挂载 / 重排缺失");
-  if (bg.includes("CH_OPEN_MARKS") && bg.includes("CH_MARKS_CHANGED") && bg.includes("CH_DIAG_GET") && bg.includes("CH_DIAG_DATA"))
-    ok("3.0 状态 / 诊断频道齐全");
-  else bad("3.0 频道缺失");
-  if (bg.includes("LOG_RING") && bg.includes("LOG_RING_MAX = 200") && bg.includes("buildDiagSnapshot"))
-    ok("后台环形日志 200 条 + 诊断快照");
-  else bad("环形日志 / 诊断快照缺失");
-  const settings = read("settings.html"), sp = read("assets/settings-page.js");
-  if (settings.includes("set-open-marks") && settings.includes("room-clean-legacy") &&
-    settings.includes("diag-copy") && settings.includes("diag-download"))
-    ok("设置页接入状态配置入口 / 旧残留清理 / 诊断导出");
-  else bad("设置页 3.0 区块不全");
-  if (sp.includes("cleanupLegacyRoomData") && sp.includes("collectDiagnosticReport") && sp.includes("openMarksConfig"))
-    ok("settings-page 调用 common.js 的 3.0 能力（不直接写房间）");
-  else bad("settings-page 未接 3.0 能力");
+  if (!fs.existsSync(path.join(ROOT, "marks.html")) && !fs.existsSync(path.join(ROOT, "assets", "marks-page.js")))
+    ok("状态配置页已删除（不再跳配置界面）");
+  else bad("状态配置页仍存在");
+  const bg = read("assets/background.core.js"), common = read("assets/common.js"), sp = read("assets/settings-page.js");
+  if (bg.includes('id: NS + "/marks-menu"') && bg.includes("embed: { url: URL_MARKS_PICKER") &&
+    bg.includes("?contextmenu=true") && bg.includes("anchorElementId"))
+    ok("右键『状态』注册了 OBR contextMenu.embed（Mark It 同款内嵌选择器）+ anchorElementId 兜底");
+  else bad("状态嵌入式菜单接线缺失");
+  if (bg.includes("label: \"状态\"") && bg.includes('every: [{ key: "type", value: "IMAGE" }]') &&
+    !/marks-menu[\s\S]{0,600}?roles:\s*\[\s*"GM"/.test(bg))
+    ok("状态菜单只按 IMAGE 过滤，玩家端也可见（权限在页面/onClick 判）");
+  else bad("状态菜单 filter 不对");
+  const picker = read("assets/marks-picker-page.js");
+  if (picker.includes('params.get("contextmenu")') && picker.includes('getElementById("mp-search")') &&
+    picker.includes("buildCurve") && picker.includes("buildText") && picker.includes("roundedRectPoints") &&
+    picker.includes("layoutMarkLabels") && picker.includes("attachedMarkIds"))
+    ok("选择器：contextmenu 嵌入模式 + 搜索 + 圆角框/文字两类 item + 固定布局");
+  else bad("选择器代码缺少关键接线");
+  if (!picker.includes("KEY_MARKS") && !picker.includes("room.getMetadata") && !picker.includes("normalizeMarksConfig"))
+    ok("选择器不读写旧房间状态配置（固定 12 个状态）");
+  else bad("选择器仍在读可编辑配置");
+  const settingsHtml = read("settings.html");
+  if (!settingsHtml.includes('data-pane="marks"') && !settingsHtml.includes("set-open-marks") &&
+    !sp.includes("openMarksConfig"))
+    ok("设置页不再有『状态挂载』配置入口 / 导入 openMarksConfig");
+  else bad("设置页仍暴露状态配置");
+  if (!bg.includes("WINS") || !/WINS\s*=\{[\s\S]*?\n\s*marks\s*:/.test(bg))
+    ok("后台 WINS 不再注册 marks 配置窗");
+  else bad("后台仍有 marks 配置窗注册");
+  if (bg.includes("syncMarksScene") && bg.includes("buildMarkBoxItem") && bg.includes("kind: \"box\"") &&
+    bg.includes("layout.textX") && bg.includes("roundedRectPoints"))
+    ok("后台 syncMarksScene：补圆角框 / 保留旧文字 / 重排固定三列 / TEXT 用左上角坐标");
+  else bad("后台状态同步 / 迁移缺少新逻辑");
+  if (bg.includes("v3.1") && bg.includes("marksCorePromise = import(u)") && common.includes("KEY_MARK_ITEM"))
+    ok("状态后台与 common 常量对齐");
+  else bad("状态模块加载 / 常量接线缺失");
+  if (!sp.includes("状态配置") && !settingsHtml.includes("状态挂载"))
+    ok("设置 / 状态说明已移除旧的四侧方向配置文案");
+  else bad("设置页残留旧配置文案");
 }
 
 console.log(fail ? "\n" + fail + " 个问题" : "\n全部通过");

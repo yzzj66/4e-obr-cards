@@ -63,7 +63,7 @@ export const ID_SETTINGS_WIN = NS + "/settings-window";
  * id 与其它窗口都不同 → 可以和速览 / 先攻条同时开着；位置按窗口名 "hpEdit" 单独记。 */
 export const ID_HP_EDIT = NS + "/hp-edit";
 
-export const PLUGIN_VERSION = "3.0.0";
+export const PLUGIN_VERSION = "3.1.0";
 
 /**
  * 站点根地址。
@@ -906,14 +906,14 @@ export function compactChar(char) {
  * 返回 { char, exportedAt, id?, name? } 数组（id/name 只有全量备份里的 SavedCard 才有）。
  */
 export async function parseExport(text) {
-  /* ?v= 缓存破坏：与页面脚本同一套约定（版本变了必须重新取模块，否则玩家会吃到旧缓存）。 */
-  const mod = await import("./import4e.js?v=" + encodeURIComponent(PLUGIN_VERSION));
+  /* v3.1：页面入口已整体打包，不再需要给动态 import 手拼 ?v=（打包器才能把模块收进单文件；缓存由 bundle 的 ?v 管）。 */
+  const mod = await import("./import4e.js");
   return mod.parse4eFile(text).imports;
 }
 
 /** 同 parseExport，但保留完整解析结果（format / homebrew），给面板做「导入了几张 / 含私设」提示用。 */
 export async function parseExportFile(text) {
-  const mod = await import("./import4e.js?v=" + encodeURIComponent(PLUGIN_VERSION));
+  const mod = await import("./import4e.js");
   return mod.parse4eFile(text);
 }
 

@@ -19,13 +19,13 @@ const NOTES_PATH = path.join(ROOT, "docs", "NOTES.md");
 const NOTES = exists(NOTES_PATH) ? fs.readFileSync(NOTES_PATH, "utf8") : "";
 const notesHas = (s) => NOTES.indexOf(s) >= 0;
 /* 当前版本号：所有「版本全链路」断言都读它，升版本只改这一处（+ 各文件里的真实版本号）。 */
-const VER = "3.0.0";
+const VER = "3.1.0";
 
 function walk(dir, out = []) {
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
     const st = fs.statSync(p);
-    if (st.isDirectory()) { if (name !== ".git") walk(p, out); }
+    if (st.isDirectory()) { if (name !== ".git" && name !== "node_modules") walk(p, out); }
     else out.push(p);
   }
   return out;
@@ -93,7 +93,7 @@ for (const f of ["assets/common.js", "assets/glance.js", "assets/track.js", "ass
 }
 
 console.log("== 目录内容");
-for (const p of ["manifest.json", "manifest.relative.json", "background.html", "panel.html", "info.html", "initiative.html", "dice.html", "dice-history.html", "effect.html", "hp-edit.html", "settings.html", "bind.html", "button.html", "portal-edit.html", "portal-dest.html", "index.html", "marks.html", "marks-picker.html", "assets/portal.svg", "assets/portal.png", "assets/portal-page.js", "assets/portal-dest-page.js", "assets/bind-core.js", "assets/marks-core.js", "assets/marks-page.js", "assets/marks-picker-page.js", "assets/marks.css", "icon.svg", "icon-tool.svg", "icon-tool-initiative.svg", "icon-tool-dice.svg", "icon-tool-glance.svg", "icon-tool-settings.svg", "README.md", "assets/glance.js", "assets/glance.css", "assets/track.js", "assets/window.js", "assets/panel.js", "assets/initiative-page.js", "assets/dice-core.js", "assets/dice-4e.js", "assets/dice-page.js", "assets/dice-history-page.js", "assets/effect-page.js", "assets/settings-page.js", "assets/hp-edit-core.js", "assets/hp-edit-page.js", "assets/background.core.js", "assets/background.bundle.js", "data/rules.js", "vendor/obr-sdk.js", "samples/sample-card.json", "samples/sample-0.5-card.json", "docs/NOTES.md"]) {
+for (const p of ["manifest.json", "manifest.relative.json", "background.html", "panel.html", "info.html", "initiative.html", "dice.html", "dice-history.html", "effect.html", "hp-edit.html", "settings.html", "bind.html", "button.html", "portal-edit.html", "portal-dest.html", "index.html", "marks-picker.html", "assets/portal.svg", "assets/portal.png", "assets/portal-page.js", "assets/portal-dest-page.js", "assets/bind-core.js", "assets/marks-core.js", "assets/marks-picker-page.js", "assets/marks.css", "icon.svg", "icon-tool.svg", "icon-tool-initiative.svg", "icon-tool-dice.svg", "icon-tool-glance.svg", "icon-tool-settings.svg", "README.md", "assets/glance.js", "assets/glance.css", "assets/track.js", "assets/window.js", "assets/panel.js", "assets/initiative-page.js", "assets/dice-core.js", "assets/dice-4e.js", "assets/dice-page.js", "assets/dice-history-page.js", "assets/effect-page.js", "assets/settings-page.js", "assets/hp-edit-core.js", "assets/hp-edit-page.js", "assets/background.core.js", "assets/background.bundle.js", "data/rules.js", "vendor/obr-sdk.js", "samples/sample-card.json", "samples/sample-0.5-card.json", "docs/NOTES.md"]) {
   if (exists(path.join(ROOT, p))) ok(p); else bad("缺少 " + p);
 }
 
@@ -111,7 +111,6 @@ const PAGES = [
   ["bind.html", "assets/bind.js"],
   ["button.html", "assets/button.js"],
   ["index.html", "assets/index.js"],
-  ["marks.html", "assets/marks-page.js"],
   ["marks-picker.html", "assets/marks-picker-page.js"]
 ];
 for (const [html, js] of PAGES) {
@@ -1100,15 +1099,18 @@ console.log("== v1.6.0 血条扩展（临时生命 / 四防 / 蓝条）+ Boss �
     ok("role 表：条底 / 条填充 / 三圆 / 圆数字 / AC 盾 / AC 数字 / HP 数字（牌 / 分段 / 锁已删）");
   } else bad("role 表不对（应只有条 / 圆 / 盾 / 数字；牌 / 分段 / 锁必须删掉）");
 
-  /* ---- 5) 右键：血条两项 + 编辑血条（Boss 两项已删） ---- */
-  const menuIds = ["/hpbar-add", "/hpbar-remove", "/hpbar-edit"];
+  /* ---- 5) 右键：血条两项（v3.1 起编辑血条入口已按要求从菜单移除） ---- */
+  const menuIds = ["/hpbar-add", "/hpbar-remove"];
   const missingMenu = menuIds.filter((id) => coreSrc2.indexOf('id: NS + "' + id + '"') < 0);
-  if (!missingMenu.length) ok("右键菜单独立注册（hpbar-add / hpbar-remove / hpbar-edit）");
+  if (!missingMenu.length) ok("右键菜单独立注册（hpbar-add / hpbar-remove）");
   else bad("右键菜单缺项：" + missingMenu.join(" / "));
+  if (coreSrc2.indexOf('id: NS + "/hpbar-edit"') < 0 && coreSrc2.indexOf('label: "编辑血条"') < 0)
+    ok("v3.1 右键已移除「编辑血条」（选中带血条 token 自动弹窗，菜单不再重复）");
+  else bad("v3.1 右键还残留「编辑血条」");
   const bossMenuLeft = ["/boss-show", "/boss-hide"].filter((id) => coreSrc2.indexOf('id: NS + "' + id + '"') >= 0);
   if (bossMenuLeft.length) bad("右键还注册了 Boss 菜单：" + bossMenuLeft.join(" / "));
   else ok("右键**没有**「显示为 Boss / 隐藏 Boss」两项（v1.7.9 删除）");
-  for (const label of ["添加血条组件", "移除血条组件", "编辑血条"]) {
+  for (const label of ["添加血条组件", "移除血条组件"]) {
     if (coreSrc2.indexOf(label) >= 0) ok("右键文案：" + label);
     else bad("右键文案缺失：" + label);
   }
@@ -1560,7 +1562,7 @@ console.log("== v1.7.2 血条组件编辑小窗（HP / 四防 / 回复力）");
     ok("编辑窗用 .win 外壳 + #head 拖动区 + 钉住按钮（复用 window.js 的拖动 / 记位置）");
   else bad("编辑窗缺少窗口外壳 / 拖动区 #head / 钉住按钮");
   const assetRef = (src, name) =>
-    new RegExp('(?:href|src)="assets/' + name.replace(/\./g, "\\.") + '(?:\\?v=[^"]*)?"').test(src);
+    new RegExp('(?:href|src)="assets/(?:bundles/)?' + name.replace(/\./g, "\\.") + '(?:\\?v=[^"]*)?"').test(src);
   if (assetRef(editHtmlV172, "ui.css") && assetRef(editHtmlV172, "hp-edit-page.js") &&
     has(editHtmlV172, "<title>4eNEXT to owlbear"))
     ok("hp-edit.html 引 ui.css + hp-edit-page.js（允许 ?v= 缓存参数），标题带「4eNEXT to owlbear」");
@@ -2304,15 +2306,10 @@ console.log("== v1.7.7 选中 token 就弹血条编辑窗（三分支 / 不重�
     ok("分支③：多选 / 没选中 → 什么都不弹（selectedItem 直接返回 null）");
   } else bad("多选没有被排除（多选时也会弹窗）");
 
-  /* ---- 3) 右键「编辑血条」 ---- */
-  if (has(coreV177, 'id: NS + "/hpbar-edit"') && has(coreV177, 'label: "编辑血条"') &&
-    has(coreV177, "async function onHpBarEdit(") &&
-    /onClick: function \(context\) \{ return onHpBarEdit\(context\); \}/.test(coreV177)) {
-    ok("右键新增「编辑血条」（/hpbar-edit → onHpBarEdit，只看 token 不看选中）");
-  } else bad("右键没有「编辑血条」/ 没有接上 onHpBarEdit");
-  if (/id: NS \+ "\/hpbar-edit"[\s\S]{0,420}?some: \[\{ key: \["metadata", KEY_HPBAR\], value: true \}\]/.test(coreV177)) {
-    ok("「编辑血条」的 filter：只在 hp-bar/enabled === true（确实有血条）的 token 上出现");
-  } else bad("「编辑血条」的 filter 不对（应该只在开关为 true 时出现）");
+  /* ---- 3) v3.1 菜单精简后「编辑血条」入口移除（选中有血条的 token 仍自动弹窗） ---- */
+  if (!has(coreV177, 'id: NS + "/hpbar-edit"') && has(coreV177, "async function onHpBarEdit(")) {
+    ok("v3.1：右键菜单已移除「编辑血条」；onHpBarEdit 函数保留供选中自动弹窗复用");
+  } else bad("v3.1 仍注册了 /hpbar-edit 菜单或误删了 onHpBarEdit 函数");
 
   /* ---- 4) Boss 锁 → 只读（非城主） ---- */
   if (has(editCoreV177, "export function hpEditReadOnly(") &&
@@ -2586,8 +2583,9 @@ console.log("== v1.7.9 血条改环形 + 去掉 Boss 模式 / 蓝条 + 四防回
   if (has(cssV179, ".gl4-share") && !has(cssV179, ".gl4-lock-row") && !has(cssV179, ".gl4-boss-row")) {
     ok("glance.css 同步换成 .gl4-share（.gl4-lock-row / .gl4-boss-row 都没有）");
   } else bad("glance.css 里的 .gl4-lock-row / .gl4-boss-row 没删 / .gl4-share 没加");
-  if (has(coreV179, 'label: "编辑血条"') && has(coreV179, "onHpBarEdit")) ok("编辑血条入口保留（改 HP / 四防 / 回复力仍可用）");
-  else bad("编辑血条入口被误删了");
+  if (!has(coreV179, 'label: "编辑血条"') && has(coreV179, "onHpBarEdit"))
+    ok("v3.1：编辑血条入口已从右键菜单移除；onHpBarEdit 仍保留（选中带血条 token 自动弹窗用）");
+  else bad("v3.1 编辑血条入口状态不对（菜单应无、onHpBarEdit 应有）");
 
   /* ---- 6) 版本 / bundle / 文档 / 自测 ---- */
   if (man.version === VER && manRel.version === VER && verOf(commonV179) === VER && verOf(coreV179) === VER &&
@@ -2940,7 +2938,7 @@ console.log("== v1.7.13 速览窗点击回归：pointer-events / 事件委托 / 
   } else bad("④ info.js 的事件委托没有挂到 document 捕获阶段（重画 / stopPropagation 会丢点击）");
 
   /* ---- ⑤ 缓存穿透：info 入口 + glance/track 模块 + popover URL 全都带版本 ---- */
-  if (has(infoHtmlV1713, "assets/info.js?v=" + VER) && has(infoHtmlV1713, "assets/glance.css?v=" + VER) &&
+  if (has(infoHtmlV1713, "assets/bundles/info.js?v=" + VER) && has(infoHtmlV1713, "assets/glance.css?v=" + VER) &&
     has(infoHtmlV1713, "assets/ui.css?v=" + VER) && has(infoJsV1713, "./glance.js?v=" + VER) &&
     has(infoJsV1713, "./track.js?v=" + VER)) {
     ok("⑤ 速览入口与 glance.js / track.js 都带 ?v=" + VER + "（旧缓存不会再让 chip 变成不可点的旧渲染）");
@@ -3396,10 +3394,12 @@ console.log("== v1.8.6 速览首屏提速：索引瘦身 / 首帧不阻塞 / 后
   } else bad("③ gen-card-index.mjs 仍生成旧结构 / details 文件");
 
   /* ---- ④ 后台预热索引（延迟、失败静默、不影响启动） ---- */
-  if (has(coreV186, "pageUrl(\"info.html\")") && has(coreV186, "pageUrl(\"data/card-index.js\")") &&
-    has(coreV186, 'cache: "force-cache"') && has(coreV186, "}, 1500);")) {
-    ok("④ background.core.js：启动后延迟 1.5s 串行 fetch(force-cache) 预热 info 静态资源（含 card-index）");
-  } else bad("④ background.core.js 没有后台预热 info 静态资源（缺列表 / force-cache / 1.5s 延迟）");
+  if (has(coreV186, "warmPageBundles(WARM_CORE)") && has(coreV186, '"assets/bundles/info.js"') &&
+    has(coreV186, '"assets/bundles/hp-edit-page.js"') && has(coreV186, '"data/card-index.js"') &&
+    has(coreV186, 'cache: "force-cache"') && has(coreV186, "warmPageBundles(WARM_REST)") &&
+    has(coreV186, "}, 700);")) {
+    ok("④ v3.1 background.core.js：启动即并行 fetch(force-cache) 预热 info / hp-edit bundle + card-index，700ms 后其余 bundle");
+  } else bad("④ background.core.js 没有 v3.1 并行 bundle 预热（WARM_CORE / WARM_REST / force-cache / 700ms）");
   if (!/await\s+fetch\(prewarm/.test(coreV186)) ok("④ 预热不 await、不影响启动");
   else bad("④ 预热被 await 了（会拖慢启动）");
 }

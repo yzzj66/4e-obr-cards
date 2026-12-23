@@ -4,17 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>4eNEXT to owlbear · 血条组件</title>
-<link rel="stylesheet" href="assets/ui.css?v=3.0.0">
-<!-- v3.0 B5：预加载关键模块（URL 必须与 JS import 的实际地址一致，才能命中同一个模块缓存）。
-     hp-edit-page.js 静态 import common.js / window.js / initiative.js?v=3.0.0 / hp-edit-core.js；
-     initiative.js 与动态 import 的 glance.js 用无版本地址 → 这里也预加载无版本地址。 -->
-<link rel="modulepreload" href="assets/common.js">
-<link rel="modulepreload" href="assets/window.js">
-<link rel="modulepreload" href="assets/initiative.js?v=3.0.0">
-<link rel="modulepreload" href="assets/hp-edit-core.js">
-<link rel="modulepreload" href="assets/glance.js">
-<link rel="modulepreload" href="assets/track.js?v=3.0.0">
-<link rel="modulepreload" href="data/rules.js">
+<link rel="stylesheet" href="assets/ui.css?v=3.1.0">
+<!-- v3.1：整页脚本打包为单个 ESM，点 token 时一个请求即可加载血条窗。 -->
+<link rel="modulepreload" href="assets/bundles/hp-edit-page.js?v=3.1.0">
 <style>
   html, body { width: 420px; height: 126px; overflow: hidden; }
 </style>
@@ -43,7 +35,7 @@
 
   <div class="hpe-body">
     <div class="hpe-row hpe-pills">
-      <label class="hpe-pill hpe-hp-pill hpe-hp-fields" id="hpe-hp-pill" for="hpe-cur" title="生命：当前 / 上限（点这里也能编辑）">
+      <label class="hpe-pill hpe-hp-pill hpe-hp-fields" id="hpe-hp-pill" for="hpe-cur" title="生命：当前 / 上限；当前值可直接填 -36 扣血或 +36 回血（点这里也能编辑）">
         <input class="hpe-num" id="hpe-cur" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-bg-soft placeholder="0" aria-label="当前生命">
         <span class="hpe-sep">/</span>
         <input class="hpe-num" id="hpe-max" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-bg-soft placeholder="20" aria-label="生命上限">
@@ -54,9 +46,9 @@
         <input class="hpe-num" id="hpe-temp" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-bg-soft placeholder="—" aria-label="临时生命">
         <span class="hpe-hp-temp-note" id="hpe-hp-temp-note" style="display:none"></span>
       </label>
-      <label class="hpe-pill hpe-init-pill" for="hpe-init" title="先攻：填一个数字（合计）；没加入先攻会自动加入，先攻条直接显示这个数">
+      <label class="hpe-pill hpe-init-pill" for="hpe-init" title="先攻加值（预设）：对应卡片左上角的数值；已加入先攻时立即同步，未加入时在加入先攻时使用">
         <span class="hpe-unit">先攻</span>
-        <input class="hpe-num" id="hpe-init" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="—" aria-label="先攻">
+        <input class="hpe-num" id="hpe-init" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="—" aria-label="先攻加值（预设）">
       </label>
       <label class="hpe-pill hpe-hide-pill" title="对玩家隐藏血条（GM 仍可见）">
         <input type="checkbox" id="hpe-hide">
@@ -111,6 +103,6 @@
   };
 })();
 </script>
-<script type="module" src="assets/hp-edit-page.js?v=3.0.0"></script>
+<script type="module" src="assets/bundles/hp-edit-page.js?v=3.1.0"></script>
 </body>
 </html>

@@ -65,7 +65,14 @@ export async function loadCardIndex() {
     try {
       q = new URL(import.meta.url).searchParams.get("v") || "";
     } catch (e) { /* Node / 老环境 */ }
-    const mod = await import("../data/card-index.js" + (q ? "?v=" + encodeURIComponent(q) : ""));
+    /* v3.1：页面脚本打包后 import.meta.url 指向 assets/bundles/*.js（相对路径会变成 assets/data/*），
+     * 浏览器里按页面根地址（document.baseURI）找 data/card-index.js；Node 自测仍按源码文件相对导入。
+     * 动态变量保证 esbuild 不把 312KB 的索引塞进每个入口，仍保持首次渲染后再按需加载。 */
+    const inBrowser = typeof document !== "undefined" && !!document.baseURI;
+    const href = inBrowser
+      ? new URL("data/card-index.js", document.baseURI).href
+      : new URL("../data/card-index.js", import.meta.url).href;
+    const mod = await import(href + (q ? "?v=" + encodeURIComponent(q) : ""));
     setCardIndex(mod.CARD_INDEX || mod.default || null);
   } catch (e) {
     console.warn("[4enext] card-index 加载失败（动作类型标签将缺失）", e);
