@@ -76,6 +76,8 @@ async function boot() {
       scheduleBars();
 
       scheduleInitPrune();
+      /* v3.1.4：token 被拖动 / 改大小时 getItemBounds 会变；重排状态标（layoutSig 保证自己写回不会死循环）。 */
+      scheduleMarksSync();
     });
   });
   await attempt("订阅 scene.grid.onChange（血条尺寸）", function () {

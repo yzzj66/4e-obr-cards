@@ -17,7 +17,7 @@ import { closeSelf, createWindow, feedback } from "./window.js";
 /* v2.5.8：血条窗里直接记先攻（照 Full Suite：一个数字写进先攻条）。 */
 import {
   addEntry, entryFromItem, readInitiative, setEntryBonus, writeInitiative
-} from "./initiative.js?v=3.1.3";
+} from "./initiative.js?v=3.1.4";
 import {
   HPE_DEF_KEYS, buildHpEditPatch, createHpEditLease, curText, defText, hpEditReadOnly, hpEditView,
   hpPatchEqualsView, maxText, mayEditToken, tempText, writeHpEdit

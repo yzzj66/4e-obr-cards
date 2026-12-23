@@ -244,6 +244,11 @@ console.log("== 3.1 接线：嵌入右键菜单 / 无配置页 / 固定状态选
     bg.includes("scheduleMarksSync(); /* v3.1.3"))
     ok("v3.1.3：background（sceneDpi + grid onChange）和选择器都把 gridDpi 传入 layout，状态标随 token 格数缩放");
   else bad("v3.1.3 缩放没有把 gridDpi 接进 background / picker");
+  if (bg.includes("layoutSig") && bg.includes('String(pair.text.metadata[KEY_MARK_ITEM].layoutSig || "") !== wantSig') &&
+    picker.includes("layoutSig: JSON.stringify(layout)") && bg.includes("v3.1.4：token 被拖动 / 改大小时") &&
+    bg.includes("OBR.scene.items.onChange(function () {") && bg.includes("scheduleMarksSync();"))
+    ok("v3.1.4：scene.items.onChange 也 scheduleMarksSync（缩放/拖动重排）；layoutSig 相同就跳过写回，避免死循环");
+  else bad("v3.1.4 的 token 缩放自动重排 / layoutSig 去重没有接上");
   if (bg.includes("fillColor: layout.boxFillColor") && bg.includes(".fillColor(layout.boxFillColor)") &&
     picker.includes(".fillColor(layout.boxFillColor)") && picker.includes("fillColor: layout.boxFillColor") &&
     read("assets/background.core.js").includes("fillColor: layout.boxFillColor") &&

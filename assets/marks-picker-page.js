@@ -5,7 +5,7 @@ import OBR, { buildCurve, buildText } from "../vendor/obr-sdk.js";
 import { CH_MARKS_CHANGED, KEY_MARK_ITEM, PLUGIN_VERSION, esc, notify, onReady } from "./common.js";
 import {
   MARK_ITEM_VERSION, attachedMarkIds, defaultMarksConfig, layoutMarkLabels, roundedRectPoints
-} from "./marks-core.js?v=3.1.3";
+} from "./marks-core.js?v=3.1.4";
 
 const params = new URLSearchParams(location.search);
 const EMBED = /^(1|true)$/i.test(String(params.get("contextmenu") || ""));
@@ -121,7 +121,8 @@ function renderAll() {
 function markMeta(tokenId, label, layout, kind, prev) {
   return Object.assign({}, prev && typeof prev === "object" ? prev : {}, {
     v: MARK_ITEM_VERSION, kind: kind, tokenId: String(tokenId), labelId: label.id, name: label.name,
-    color: layout.color, size: layout.fontSize, updatedAt: Date.now()
+    color: layout.color, size: layout.fontSize, updatedAt: Date.now(),
+    layoutSig: JSON.stringify(layout) /* 与 background sync 的跳过判等一致 */
   });
 }
 

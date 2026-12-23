@@ -2,6 +2,15 @@
 
 > 这份文件是历史更新记录。安装与使用请看 [README](README.md)。
 
+## [3.1.4] - 2026-12-23
+
+v3.1.4 — 缩放 / 拖动 token 后状态标自动重排（修复缩小 token 后状态仍留在旧位置）
+
+- **根因**：3.1.3 的缩放只在 `syncMarksScene` 运行时计算，但 `scene.items.onChange` 没有调 `scheduleMarksSync()`。用户把 token 从大改小时，已挂的状态仍是旧大小 / 旧位置，于是压到 45/45 的 HP 与 19 盾标上（作者截图）。
+- **修复**：`scene.items.onChange` 也在 260ms 防抖后触发 `scheduleMarksSync()`；token 拖动 / 改大小 / 网格尺度变化后都会重新取 `getItemBounds` + `sceneDpi()` 并重排状态。
+- **防死循环**：状态 item metadata 增加 `layoutSig = JSON.stringify(layout)`（字号 / 位置 / 宽高 / 颜色 / 透明度等全部布局字段）。`syncMarksScene` 只对 `layoutSig` 不同的项调用 updateItems，没有变化就跳过；自己写回引起的 items.onChange 再同步时签名相同，不再写，循环终止。picker 新增 / 修改也写同一份签名。
+- **回归**：`test-background` 断言第二次 sync 不再调用 `updateItems`、旧彩底框删掉 layoutSig 后会被重新刷黑底并补回签名；`test-v3` 静态检查 items.onChange 接线与签名判等。
+
 ## [3.1.3] - 2026-12-23
 
 v3.1.3 — 状态标随 token 大小缩放（2×2 格 = 1.0 基准，1×1 格 = 0.5）

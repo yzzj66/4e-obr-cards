@@ -1991,16 +1991,27 @@ const BG = run(OBR, stubBuilder("CURVE"), stubBuilder("SHAPE"), stubBuilder("TEX
     } else {
       bad("v3.1：没有给旧状态补上圆角框 / 坐标不对：" + JSON.stringify({ boxNow, marksNow: marksNow.length }));
     }
-    /* 模拟 v3.1.0 已经做好的彩色底框：下一次 sync 必须把旧框的 style 也改成黑底 50%。 */
-    if (boxNow) boxNow.style = Object.assign({}, boxNow.style || {}, {
-      fillColor: "#f4a261", fillOpacity: 0.22, strokeColor: "#f4a261", strokeOpacity: 1, strokeWidth: 1.5
-    });
+    /* v3.1.4：token 缩放 / 拖动触发 items.onChange → 重排；先确认布局签名让「无变化时跳过 updateItems」，否者会死循环。 */
+    const updBefore = all("scene.items.updateItems").length;
+    await BG.syncMarksScene();
+    const updAfter = all("scene.items.updateItems").length;
+    if (updAfter === updBefore && afterSync.metadata[MI].layoutSig && boxNow && boxNow.metadata[MI].layoutSig &&
+      String(afterSync.metadata[MI].layoutSig) === JSON.stringify(exp))
+      ok("v3.1.4：layoutSig 匹配时 sync 不调用 updateItems（onChange 重排不会自己写回再触发死循环）");
+    else bad("v3.1.4：layoutSig 幂等跳过没生效：" + JSON.stringify({ updBefore, updAfter, sig: afterSync.metadata[MI].layoutSig }));
+    /* 模拟 3.1.0 旧彩底框（没有 layoutSig）：必须被重新写样式并补回签名。 */
+    if (boxNow) {
+      delete boxNow.metadata[MI].layoutSig;
+      boxNow.style = Object.assign({}, boxNow.style || {}, {
+        fillColor: "#f4a261", fillOpacity: 0.22, strokeColor: "#f4a261", strokeOpacity: 1, strokeWidth: 1.5
+      });
+    }
     await BG.syncMarksScene();
     const again = sceneItems.filter((it) => it && it.metadata && it.metadata[MI] && it.metadata[MI].tokenId === "v3-mark-token");
     const boxAgain = again.filter((it) => it.type === "CURVE" && it.metadata[MI].kind === "box")[0];
     if (again.length === 2 && again.some((it) => it.id === "v3-mark-item") && boxAgain &&
       boxAgain.style && boxAgain.style.fillColor === "#000000" && boxAgain.style.fillOpacity === 0.5 &&
-      boxAgain.style.strokeColor === "#f4a261")
+      boxAgain.style.strokeColor === "#f4a261" && boxAgain.metadata[MI].layoutSig)
       ok("v3.1.1：sync 幂等（不重复加框）并把 v3.1.0 旧彩底框改成 50% 黑底、保留同色描边");
     else bad("v3.1.1：旧框没有改黑底 / 重复 sync 产生了重复件：" + JSON.stringify({ n: again.length, boxAgain }));
     /* token 不在了 → 文字和圆角框一起清理。 */

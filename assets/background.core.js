@@ -62,7 +62,7 @@ var TOOL_SETTINGS_ID = NS + "/settings-tool";
 var CH_HELLO = NS + "/diag-hello";
 var CH_PING = NS + "/diag-ping";
 var CH_PONG = NS + "/diag-pong";
-var PLUGIN_VERSION = "3.1.3";
+var PLUGIN_VERSION = "3.1.4";
 var localStorageQuotaWarned = false;
 function safeLocalSet(key, value) {
   try { localStorage.setItem(key, value); return true; } catch (e) {
@@ -5003,7 +5003,10 @@ function markMetaOf(tokenId, label, layout, kind, prev) {
   var base = prev && typeof prev === "object" ? prev : {};
   return Object.assign({}, base, {
     v: 2, kind: kind, tokenId: String(tokenId), labelId: String(label.id), name: label.name,
-    color: layout.color, size: layout.fontSize, updatedAt: Date.now()
+    color: layout.color, size: layout.fontSize, updatedAt: Date.now(),
+    /* v3.1.4：布局签名 → token 被拖动 / 缩放后 scene.items.onChange 会触发重排；
+     * 签名没变就跳过 updateItems，避免自己写回 → onChange → 再同步的死循环。 */
+    layoutSig: JSON.stringify(layout)
   });
 }
 
@@ -5168,11 +5171,18 @@ async function syncMarksScene() {
       for (var oi2 = 0; oi2 < ordered.length; oi2++) {
         var ol = ordered[oi2];
         var lay = layById[ol.id];
+        var wantSig = JSON.stringify(lay);
         var pair = picked[ol.id] || { text: null, box: null };
-        if (pair.text) updates.push({ id: String(pair.text.id), kind: "text", label: ol, layout: lay, meta: pair.text.metadata[KEY_MARK_ITEM] });
-        else additions.push(buildMarkTextItem(token, ol, lay));
-        if (pair.box) updates.push({ id: String(pair.box.id), kind: "box", label: ol, layout: lay, meta: pair.box.metadata[KEY_MARK_ITEM] });
-        else additions.push(buildMarkBoxItem(token, ol, lay, core));
+        if (pair.text) {
+          if (String(pair.text.metadata[KEY_MARK_ITEM].layoutSig || "") !== wantSig) {
+            updates.push({ id: String(pair.text.id), kind: "text", label: ol, layout: lay, meta: pair.text.metadata[KEY_MARK_ITEM] });
+          }
+        } else additions.push(buildMarkTextItem(token, ol, lay));
+        if (pair.box) {
+          if (String(pair.box.metadata[KEY_MARK_ITEM].layoutSig || "") !== wantSig) {
+            updates.push({ id: String(pair.box.id), kind: "box", label: ol, layout: lay, meta: pair.box.metadata[KEY_MARK_ITEM] });
+          }
+        } else additions.push(buildMarkBoxItem(token, ol, lay, core));
       }
     }
     if (remove.length) {
@@ -6487,6 +6497,8 @@ async function boot() {
       scheduleBars();
 
       scheduleInitPrune();
+      /* v3.1.4：token 被拖动 / 改大小时 getItemBounds 会变；重排状态标（layoutSig 保证自己写回不会死循环）。 */
+      scheduleMarksSync();
     });
   });
   await attempt("订阅 scene.grid.onChange（血条尺寸）", function () {
